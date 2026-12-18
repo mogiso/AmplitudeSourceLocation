@@ -41,7 +41,7 @@ contains
     real(kind = fp)             :: traveltime_ini, traveltime_double, traveltime_tmp, &
     &                              traveltime_raybend_new, traveltime_raybend_old, pulsewidth_tmp
     real(kind = fp)             :: cos_psi, dist_tmp
-    integer                     :: i, j, k, raynode_index_mid, nraybend_count
+    integer                     :: i, j, raynode_index_mid, nraybend_count
 
     do i = 1, nraypath
       raynode(i)%lon = raypath_lon(i)
@@ -55,7 +55,8 @@ contains
     !!calculate traveltime of initial raypath
     traveltime_ini = 0.0_fp
     do i = 1, nraypath - 1
-      call calc_traveltime_element(raynode(i), raynode(i + 1), velocity, lon_w, lat_s, dep_min, dlon, dlat, ddep, traveltime_tmp)
+      call calc_traveltime_element(raynode(i), raynode(i + 1), velocity, lon_w, lat_s, dep_min, dlon, dlat, ddep, &
+      &                            traveltime_tmp)
       traveltime_ini = traveltime_ini + traveltime_tmp
     enddo
     !write(0, '(a, e15.7)') "traveltime of initial raypath = ", traveltime_ini
@@ -191,7 +192,7 @@ contains
     real(kind = fp) :: dist_l, slowness_mid, const, dist_move, v1, v2, vmid, cos_psi, vector_len
     real(kind = fp) :: tangentvector_mid(3), normalvector_mid(3), grad_vmid(3), &
     &                  lon_grid(2), lat_grid(2), z_grid(2), val_3d(2, 2, 2)
-    integer         :: lon_index, lat_index, z_index, i, nlon, nlat, ndep
+    integer         :: lon_index, lat_index, z_index, nlon, nlat, ndep
     type(gridpoint) :: node_mid, node_tmp, node2_org
 
     nlon = ubound(velocity, 1)
