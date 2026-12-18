@@ -20,6 +20,10 @@ program AmplitudeSourceLocation_multimasterevent_pf
   use greatcircle,          only : greatcircle_dist
   use grdfile_io,           only : read_grdfile_2d
   use raybending,           only : pseudobending3D
+  use particlefilter_functions
+  use random_number
+  use xorshift1024star
+  use sort
 
 #if defined (WIN)
   use m_win
@@ -41,10 +45,10 @@ program AmplitudeSourceLocation_multimasterevent_pf
   type location
     real(kind = fp) :: lon, lat, xeast, ynorth, depth, vel, qinv, sigma_x, sigma_y, sigma_depth
   end type location
-  type evsourceamp
-    real(kind = fp) :: sourceamp, sigma_sourceamp
-    integer         :: evindex
-  end type evsourceamp
+  !type evsourceamp
+  !  real(kind = fp) :: sourceamp, sigma_sourceamp
+  !  integer         :: evindex
+  !end type evsourceamp
 
   integer,            parameter :: wavetype = 2          !!1 for P-wave, 2 for S-wave
   integer,            parameter :: nsta_use_minimum = 5
@@ -107,7 +111,8 @@ program AmplitudeSourceLocation_multimasterevent_pf
   real(kind = dp),    parameter :: huge = 1.0e+38_dp
 
   type(location),     allocatable :: evloc_master(:), evloc_sub(:)
-  type(evsourceamp),  allocatable :: evamp_sub(:, :)
+  !type(evsourceamp),  allocatable :: evamp_sub(:, :)
+  real(kind = fp),    allocatable :: evamp_sub(:)
 
   real(kind = fp)               :: velocity(1 : nlon_str, 1 : nlat_str, 1 : nz_str, 1 : 2), &
   &                                qinv(1 : nlon_str, 1 : nlat_str, 1 : nz_str, 1 : 2), &
@@ -115,19 +120,14 @@ program AmplitudeSourceLocation_multimasterevent_pf
   &                                xgrid(1 : 2), ygrid(1 : 2), zgrid(1 : 2), normal_vector(1 : 3) 
   real(kind = dp),  allocatable :: topography(:, :), lon_topo(:), lat_topo(:)
   real(kind = fp),  allocatable :: obsamp_master(:, :), obsamp_sub(:, :), obsamp_noise(:), &
-  &                                hypodist(:, :), ray_azinc(:, :, :), evdist_master(:), &
-  &                                obsvector(:), obsvector_org(:), obsvector_min(:), &
-  &                                inversion_matrix(:, :), inversion_matrix_org(:, :), inversion_matrix_min(:, :), &
-  &                                data_residual(:), error_matrix(:, :), evamp_tmp(:), log_evamp_master_ratio(:)
-  integer,          allocatable :: ipiv(:), nsta_use_min(:), evindex_master(:, :, :, :)
-  real(kind = fp)               :: epdist, epdelta, mean_lon, mean_lat, mean_depth, lon_tmp, lat_tmp, depth_tmp, dist_tmp, &
-  &                                ttime_tmp, ttime_maxval, matrix_const, evamp_sub_tmp, log_masterevent_sourceamp, &
-  &                                siteamp_tmp, residual_sum, mean_residual, sigma_residual, sigma_lat, sigma_lon
+  &                                hypodist(:, :), ray_azinc(:, :, :), evdist_master(:), log_evamp_master_ratio(:)
+  real(kind = fp)               :: epdist, epdelta, mean_lon, mean_lat, mean_depth, &
+  &                                ttime_tmp, matrix_const, log_masterevent_sourceamp, siteamp_tmp
   real(kind = dp)               :: topography_interpolate, dlon_topo, dlat_topo, freq
   integer                       :: nlon_topo, nlat_topo, nsta, nev_master_max, nsubevent, lon_index, lat_index, z_index, &
-  &                                i, j, k, ii, jj, kk, k2, icount, nsta_use, ios, time_index, nev_master, ndata, &
-  &                                nsta_use_tmp, evindex_tmp
-  character(len = 129)          :: topo_grd, station_param, masterevent_param, subevent_param, resultfile, resultfile_tmp, &
+  &                                i, j, k, ii, jj, kk, evindex_tmp, icount, nsta_use, ios, time_index, nev_master, &
+  &                                nsta_use_tmp, unitnum
+  character(len = 129)          :: topo_grd, station_param, masterevent_param, subevent_param, resultfile, &
   &                                masterevent_sourceamp
   character(len = 20)           :: cfmt, nsta_c
   character(len = 3)            :: nev_master_t
@@ -139,6 +139,24 @@ program AmplitudeSourceLocation_multimasterevent_pf
   &                                    raypath_lat((nraypath_ini - 1) * 2 ** ndiv_raypath + 1), &
   &                                    raypath_dep((nraypath_ini - 1) * 2 ** ndiv_raypath + 1)
   integer                           :: nraypath
+
+  !!particlefilter parameters
+  integer,               parameter  :: nparticle = 1000, niteration = 3, iteration_count_max = 4
+  real(kind = fp),       parameter  :: sigma_amp = 0.1_fp, sigma_lonlat = 0.05_fp, sigma_depth = 1.0_fp, &
+  &                                    particle_lon_w = 144.0_fp, particle_lon_e = 145.0_fp, &
+  &                                    particle_lat_s = 43.0_fp, particle_lat_n = 44.0_fp, &
+  &                                    particle_depth_min = -1.0_fp, particle_depth_max = 5.0_fp, &
+  &                                    c0 = 0.5_fp, c1 = 2.0_fp, k0 = 1.0_fp
+  type(location)                    :: particle_loc(1 : nparticle)
+  real(kind = fp)                   :: likelihood_particle(1 : nparticle), log_sourceamp_particle(1 : nparticle), &
+  &                                    lon_particle_new(1 : nparticle), lat_particle_new(1 : nparticle), &
+  &                                    depth_particle_new(1 : nparticle), particle_probability(1 : nparticle)
+  real(kind = fp)                   :: kahan_val1, kahan_val2, residual, likelihood_tmp, likelihood_sum_tmp, &
+  &                                    maxval_likelihood_particle, rnd, rnd1, rnd2, normalize_likelihood
+  real(kind = fp), allocatable      :: log_sourceamp_tmp(:)
+  integer                           :: max_likelihood_loc(1), iteration_count, particlefilter_search_count
+  type(xorshift1024star_state)      :: randomnumber_status
+
 
   icount = iargc()
 
@@ -230,24 +248,24 @@ program AmplitudeSourceLocation_multimasterevent_pf
   topography(1 : nlon_topo, 1 : nlat_topo) = topography(1 : nlon_topo, 1 : nlat_topo) * alt_to_depth
 
   !!read station parameter
-  open(unit = 10, file = station_param)
+  open(newunit = unitnum, file = station_param)
   nsta = 0
   do
-    read(10, *, iostat = ios)
+    read(unitnum, *, iostat = ios)
     if(ios .ne. 0) exit
     nsta = nsta + 1
   enddo
   if(nsta .lt. 4) then
-    close(10)
+    close(unitnum)
     write(0, '(a)') "Number of stations, nsta, should be larger than 4"
     error stop
   endif
-  rewind(10)
+  rewind(unitnum)
   allocate(stlon(1 : nsta), stlat(1 : nsta), stdp(1 : nsta), stname(1 : nsta), ttime_cor(1 : nsta, 1 : 2), &
   &        use_flag(1 : nsta), use_flag_tmp(1 : nsta), obsamp_noise(1 : nsta))
   nsta_use = 0
   do i = 1, nsta
-    read(10, *) stlon(i), stlat(i), stdp(i), stname(i), use_flag(i), &
+    read(unitnum, *) stlon(i), stlat(i), stdp(i), stname(i), use_flag(i), &
     &           ttime_cor(i, 1), ttime_cor(i, 2), siteamp_tmp, obsamp_noise(i)
     write(0, '(a, i0, a, f9.4, a, f8.4, a, f6.3, 1x, a7, l2)') &
     &     "station(", i, ") lon(deg) = ", stlon(i), &
@@ -255,42 +273,44 @@ program AmplitudeSourceLocation_multimasterevent_pf
     &                       trim(stname(i)), use_flag(i)
     if(use_flag(i) .eqv. .true.) nsta_use = nsta_use + 1
   enddo
-  close(10)
+  close(unitnum)
   if(nsta_use .lt. 4) then
-    close(10)
+    close(unitnum)
     write(0, '(a)') "Number of stations for calculation, nsta_use, should be larger than 4"
     error stop
   endif
 
   !!read masterevent parameter
-  open(unit = 10, file = masterevent_param)
+  open(newunit = unitnum, file = masterevent_param)
   nev_master_max = 0
-  read(10, *)
+  read(unitnum, *)
   do
-    read(10, *, iostat = ios)
+    read(unitnum, *, iostat = ios)
     if(ios .ne. 0) exit
     nev_master_max = nev_master_max + 1
   enddo
   nev_master_max = nev_master_max / 2
-  allocate(evloc_master(1 : nev_master_max))
+  allocate(evloc_master(1 : nev_master_max), log_evamp_master_ratio(1 : nev_master_max))
   allocate(obsamp_master(1 : nsta, 1 : nev_master_max))
-  rewind(10)
-  read(10, *)
+  rewind(unitnum)
+  read(unitnum, *)
   mean_lon = 0.0_fp
   mean_lat = 0.0_fp
   mean_depth = 0.0_fp
   do j = 1, nev_master_max
-    read(10, *) evloc_master(j)%lon, evloc_master(j)%lat, evloc_master(j)%depth
-    read(10, *) (obsamp_master(i, j), i = 1, nsta)
+    read(unitnum, *) evloc_master(j)%lon, evloc_master(j)%lat, evloc_master(j)%depth
+    read(unitnum, *) (obsamp_master(i, j), i = 1, nsta)
     mean_lon = mean_lon + evloc_master(j)%lon
     mean_lat = mean_lat + evloc_master(j)%lat
     mean_depth = mean_depth + evloc_master(j)%depth
   enddo
-  close(10)
+  close(unitnum)
   mean_lon = mean_lon / real(nev_master_max, kind = fp)
   mean_lat = mean_lat / real(nev_master_max, kind = fp)
   mean_depth = mean_depth / real(nev_master_max, kind = fp)
+
   write(0, '(a, 3(f9.4, 1x))') "mean lon, lat, depth = ", mean_lon, mean_lat, mean_depth
+
   do i = 1, nev_master_max
     evloc_master(i)%xeast = (evloc_master(i)%lon - mean_lon) * deg2rad &
     &                     * (r_earth - mean_depth) * sin(pi * 0.5_fp - mean_lat * deg2rad)
@@ -314,16 +334,15 @@ program AmplitudeSourceLocation_multimasterevent_pf
   enddo 
 
   if(nev_master .gt. nev_master_max) nev_master = nev_master_max
-  allocate(evindex_master(1 : nev_master, 1 : nlon_cor, 1 : nlat_cor, 1 : nz_cor))
   allocate(evdist_master(1 : nev_master))
   allocate(log_evamp_master_ratio(1 : nev_master_max))
-  open(unit = 10, file = trim(masterevent_sourceamp))
-  read(10, *)
+  open(newunit = unitnum, file = trim(masterevent_sourceamp))
+  read(unitnum, *)
   do i = 1, nev_master_max
-    read(10, *) evindex_tmp, log_masterevent_sourceamp
+    read(unitnum, *) evindex_tmp, log_masterevent_sourceamp
     log_evamp_master_ratio(evindex_tmp) = log_masterevent_sourceamp
   enddo
-  close(10)
+  close(unitnum)
 
 #if defined (WIN) || defined (SAC)
   allocate(sampling(1 : nsta), npts(1 : nsta), begin(1 : nsta))
@@ -478,7 +497,6 @@ program AmplitudeSourceLocation_multimasterevent_pf
   enddo count_loop
   write(0, '(a, i0)') "nsubevent = ", nsubevent
   allocate(obsamp_sub(1 : nsta, 1 : nsubevent))
-  allocate(data_residual(1 : nsubevent), nsta_use_min(1 : nsubevent), evamp_tmp(1 : nsubevent))
   do j = 1, nsta
     obsamp_noise(j) = 0.0_fp
     icount = 0
@@ -490,33 +508,29 @@ program AmplitudeSourceLocation_multimasterevent_pf
   enddo
 #else
   !!read amplitudes of subevents from text file
-  open(unit = 10, file = subevent_param)
-  read(10, *)
+  open(newunit = unitnum, file = subevent_param)
+  read(unitnum, *)
   nsubevent = 0
   do 
-    read(10, *, iostat = ios)
+    read(unitnum, *, iostat = ios)
     if(ios .ne. 0) exit
     nsubevent = nsubevent + 1
   enddo
   write(0, '(a, i0)') "nsubevent = ", nsubevent
-  rewind(10)
-  read(10, *)
+  rewind(unitnum)
+  read(unitnum, *)
   allocate(obsamp_sub(1 : nsta, 1 : nsubevent))
-  allocate(data_residual(1 : nsubevent), nsta_use_min(1 : nsubevent), evamp_tmp(1 : nsubevent))
   do j = 1, nsubevent
-    read(10, *) (obsamp_sub(i, j), i = 1, nsta)
+    read(unitnum, *) (obsamp_sub(i, j), i = 1, nsta)
   enddo
-  close(10)
+  close(unitnum)
   obsamp_noise(1 : nsta) = 0.0_fp
 #endif /* -DWIN || -DSAC */
 
-  allocate(evamp_sub(1 : nev_master, 1 : nsubevent), evloc_sub(1 : nsubevent))
 
+  allocate(evamp_sub(1 : nsubevent), evloc_sub(1 : nsubevent))
   !!Set up the observation vector and inversion matrix
   do k = 1, nsubevent
-    data_residual(k) = huge
-    evamp_tmp(k) = 0.0_fp
-    nsta_use_min(k) = 0
 
     write(0, '(a, i0)') "k = ", k
 #if defined (WIN) || defined (SAC)
@@ -524,297 +538,165 @@ program AmplitudeSourceLocation_multimasterevent_pf
     write(0, '(a, f8.1)') "origin time = ", ot_tmp
 #endif
 
+    !!calculate observed amplitude
 #if defined (WIN) || defined (SAC)
     do j = 1, nsta
       obsamp_sub(j, k) = 0.0_dp
       icount = 0
       do i = 1, int(rms_tw / sampling(j) + 0.5_fp)
-        time_index = int((ot_tmp - begin(j)) + i
+        time_index = int((ot_tmp - begin(j))) + i
         if(time_index .ge. 1 .and. time_index .le. npts(j)) then
            obsamp_sub(j, k) = obsamp_sub(j, k) + waveform_obs(time_index, j) ** 2
            icount = icount + 1
          endif
-       enddo
-       obsamp_sub(j, k) = sqrt(obsamp_sub(j, k) / real(icount, kind = dp))
-     enddo
+      enddo
+      obsamp_sub(j, k) = sqrt(obsamp_sub(j, k) / real(icount, kind = dp))
+    enddo
 #endif /* (-DWIN || -DSAC) or not */
 
-     !!check sn ratio
-     use_flag_tmp(1 : nsta) = .false.
-     icount = 0
-     do i = 1, nsta
-       if(use_flag(i) .eqv. .false.) then
-         use_flag_tmp(i) = .false.
-         cycle
-       else
-         if(obsamp_sub(i, k) .gt. snratio_accept * obsamp_noise(i)) then
-           use_flag_tmp(i) = .true.
-           icount = icount + 1
-         else
-           use_flag_tmp(i) = .false.
-         endif
-       endif
-     enddo
-     if(icount .lt. nsta_use_minimum) cycle
+    !!check sn ratio
+    use_flag_tmp(1 : nsta) = .false.
+    icount = 0
+    do i = 1, nsta
+      if(use_flag(i) .eqv. .false.) then
+        use_flag_tmp(i) = .false.
+        cycle
+      else
+        if(obsamp_sub(i, k) .gt. snratio_accept * obsamp_noise(i)) then
+          use_flag_tmp(i) = .true.
+          icount = icount + 1
+        else
+          use_flag_tmp(i) = .false.
+        endif
+      endif
+    enddo
+    if(icount .lt. nsta_use_minimum) cycle
 
 
-     !!do particlefilter
-     particlefilter_search_count = 0
-     particlefilter_search: do
-       if(particlefilter_search_count .gt. particlefilter_search_count_max) exit particlefilter_search
+    !!do particlefilter
+    !!initialize particles
+    do i = 1, nparticle
+      call gen_random_number(randomnumber_status, rnd)
+      particle_loc(i)%lon   = particle_lon_w + (particle_lon_e - particle_lon_w) * rnd
+      particle_loc(i)%xeast = (particle_loc(i)%lon - mean_lon) * deg2rad &
+      &                     * (r_earth - mean_depth) * sin(pi * 0.5_fp - mean_lat * deg2rad)
+      call gen_random_number(randomnumber_status, rnd)
+      particle_loc(i)%lat    = particle_lat_s + (particle_lat_n - particle_lat_s) * rnd
+      particle_loc(i)%ynorth = (particle_loc(i)%lat - mean_lat) * deg2rad * (r_earth - mean_depth)
+      call gen_random_number(randomnumber_status, rnd)
+      particle_loc(i)%depth  = particle_depth_min + (particle_depth_max - particle_depth_min) * rnd
+    enddo
 
-       if(particlefilter_search_count .eq. 0) then
-         !!initialize particles
-         do i = 1, nparticle
-           call gen_random_number(randomnumber_status, rnd)
-           particle_loc(i)%lon   = particle_lon_w + (particle_lon_e - particle_lon_w) * rnd
-           particle_loc(i)%xeast = (particle_loc%lon - mean_lon) * deg2rad &
-           &                     * (r_earth - mean_depth) * sin(pi * 0.5_fp - mean_lat * deg2rad)
-           call gen_random_number(randomnumber_status, rnd)
-           particle_loc(i)%lat    = particle_lat_s + (particle_lat_n - particle_lat_s) * rnd
-           particle_loc(i)%ynorth = (particle_loc(i)%lat - mean_lat) * deg2rad * (r_earth - mean_depth)
-           call gen_random_number(randomnumber_status, rnd)
-           particle_loc(i)%depth = particle_depth_min + (particle_depth_max - particle_depth_min) * rnd
-         enddo
-       else
-         !!resampling particles
-       endif
-         
-       !!calculate likelihood
-       do kk = 1, nparticle
-         !!calculate source amplitude for each particle, using median value among stations
-         log_sourceamp_tmp(1 : nev_master * nsta) = -1.0e+20_fp
-         do jj = 1, nev_master
-           do ii = 1, nsta
-             if(use_flag(ii) .eqv. .false.) cycle
-             normal_vector(1 : 3) = [sin(ray_azinc(2, ii, jj)) * cos(ray_azinc(1, ii, jj)), &  !!latitude (ynorth)
-             &                       sin(ray_azinc(2, ii, jj)) * sin(ray_azinc(1, ii, jj)), &  !!longitude (xeast)
-             &                       cos(ray_azinc(2, ii, jj))]                              !!depth (down+)
-             matrix_const = pi * freq * evloc_master(jj)%qinv / evloc_master(jj)%vel + 1.0_fp / hypodist(ii, jj)
-             log_sourceamp_tmp(jj * (ii - 1) + ii) &
-             &  = log(obsamp_sub(ii, k) / obsamp_master(ii, jj)) + log_evamp_master_ratio(jj) &
-             &  + (normal_vector(2) * (particle_loc(kk)%xeast  - evloc_master(jj)%xeast) &
-             &  +  normal_vector(1) * (particle_loc(kk)%ynorth - evloc_master(jj)%ynorth) &
-             &  +  normal_vector(3) * (particle_loc(kk)%depth  - evloc_master(jj)%depth)) &
-             &  * matrix_const
-           enddo
-         enddo
-         call combsort(log_sourceamp_tmp)
-         if(mod(nsta * nev_master, 2) .eq. 0) then
-           log_sourceamp_particle(kk) = 0.5_fp * (log_sourceamp_tmp(nsta * nev_master / 2) &
-           &                                    + log_sourceamp_tmp(nsta * nev_master / 2 + 1))
-         else
-           log_sourceamp_particle(kk) = log_sourceamp_tmp(nsta * nev_master / 2 + 1)
-         endif
+    particlefilter_search_count = 0
+    iteration_count = 0
+    particlefilter_search: do
+      !!calculate likelihood of each particle
+      kahan_val1 = 0.0_fp
+      likelihood_sum_tmp = 0.0_fp
+      particleloop: do kk = 1, nparticle
+        iteration_count = iteration_count + 1
+        !!calculate source amplitude for each particle, using median value among stations
+        log_sourceamp_tmp(1 : nev_master * nsta) = real(-huge, kind = fp)
+        do jj = 1, nev_master
+          do ii = 1, nsta
+            if(use_flag(ii) .eqv. .false.) cycle
+            normal_vector(1 : 3) = [sin(ray_azinc(2, ii, jj)) * cos(ray_azinc(1, ii, jj)), &  !!latitude (ynorth)
+            &                       sin(ray_azinc(2, ii, jj)) * sin(ray_azinc(1, ii, jj)), &  !!longitude (xeast)
+            &                       cos(ray_azinc(2, ii, jj))]                                !!depth (down+)
+            matrix_const = pi * freq * evloc_master(jj)%qinv / evloc_master(jj)%vel + 1.0_fp / hypodist(ii, jj)
+            log_sourceamp_tmp(jj * (ii - 1) + ii) &
+            &  = log(obsamp_sub(ii, k) / obsamp_master(ii, jj)) + log_evamp_master_ratio(jj) &
+            &  + (normal_vector(2) * (particle_loc(kk)%xeast  - evloc_master(jj)%xeast) &
+            &  +  normal_vector(1) * (particle_loc(kk)%ynorth - evloc_master(jj)%ynorth) &
+            &  +  normal_vector(3) * (particle_loc(kk)%depth  - evloc_master(jj)%depth)) &
+            &  * matrix_const
+          enddo
+        enddo
+        call combsort(log_sourceamp_tmp)
+        call pickup_medianval(log_sourceamp_tmp, log_sourceamp_particle(kk))
 
-         !!likelihood function
-         likelihood_function(kk) = 1.0_fp
-         do jj = 1, nev_master
-           do ii = 1, nsta
-             if(use_flag(ii) .eqv. .false.) cycle
-             normal_vector(1 : 3) = [sin(ray_azinc(2, ii, jj)) * cos(ray_azinc(1, ii, jj)), &  !!latitude (ynorth)
-             &                       sin(ray_azinc(2, ii, jj)) * sin(ray_azinc(1, ii, jj)), &  !!longitude (xeast)
-             &                       cos(ray_azinc(2, ii, jj))]                              !!depth (down+)
-             matrix_const = pi * freq * evloc_master(jj)%qinv / evloc_master(jj)%vel + 1.0_fp / hypodist(ii, jj)
-             residual = log(obsamp_sub(ii, k) / obsamp_master(ii, jj)) &
-             &        - (log_sourceamp_particle(kk) - log_evamp_master_ratio(jj) &
-             &        - (normal_vector(2) * (particle_loc(kk)%xeast  - evloc_master(jj)%xeast) &
-             &         + normal_vector(1) * (particle_loc(kk)%ynorth - evloc_master(jj)%ynorth) &
-             &         + normal_vector(3) * (particle_loc(kk)%depth  - evloc_master(jj)%depth)) * matrix_const)
-             likelihood_tmp = likelihood_modified(residual, sigma_amp, likelihood_weight)
-             likelihood_function(kk) = likelihood_function(kk) * likelihood_tmp
-           enddo
-         enddo
+        !!likelihood function
+        likelihood_particle(kk) = 0.0_fp
+        do jj = 1, nev_master
+          do ii = 1, nsta
+            if(use_flag(ii) .eqv. .false.) cycle
+            normal_vector(1 : 3) = [sin(ray_azinc(2, ii, jj)) * cos(ray_azinc(1, ii, jj)), &  !!latitude (ynorth)
+            &                       sin(ray_azinc(2, ii, jj)) * sin(ray_azinc(1, ii, jj)), &  !!longitude (xeast)
+            &                       cos(ray_azinc(2, ii, jj))]                              !!depth (down+)
+            matrix_const = pi * freq * evloc_master(jj)%qinv / evloc_master(jj)%vel + 1.0_fp / hypodist(ii, jj)
+            residual = log(obsamp_sub(ii, k) / obsamp_master(ii, jj)) &
+            &        - (log_sourceamp_particle(kk) - log_evamp_master_ratio(jj) &
+            &        - (normal_vector(2) * (particle_loc(kk)%xeast  - evloc_master(jj)%xeast) &
+            &         + normal_vector(1) * (particle_loc(kk)%ynorth - evloc_master(jj)%ynorth) &
+            &         + normal_vector(3) * (particle_loc(kk)%depth  - evloc_master(jj)%depth)) * matrix_const)
+            likelihood_tmp = likelihood_modified(residual, sigma_amp, likelihood_weight(c0, c1, k0))
+            likelihood_particle(kk) = likelihood_renew(likelihood_particle(kk), likelihood_tmp)
+          enddo
+        enddo
              
-   
-         
- 
+        kahan_val2 = likelihood_sum_tmp + likelihood_particle(kk)
+        if(abs(likelihood_sum_tmp) .ge. abs(likelihood_particle(kk))) then
+          kahan_val1 = kahan_val1 + (likelihood_sum_tmp - kahan_val2) + likelihood_particle(kk)
+        else
+          kahan_val1 = kahan_val1 + (likelihood_particle(kk) - kahan_val2) + likelihood_sum_tmp
+        endif
+        likelihood_sum_tmp = kahan_val2
+      enddo particleloop
+      likelihood_sum_tmp = likelihood_sum_tmp + kahan_val1
 
-       particlefilter_search_count = particlefilter_search_count + 1
-     enddo particlefilter_search
+      if(likelihood_sum_tmp .le. 1.0e-38_fp) error stop
+      normalize_likelihood = 1.0_fp / likelihood_sum_tmp
 
-         inversion_matrix(1 : ubound(inversion_matrix, 1), 1 : ubound(inversion_matrix, 2)) = 0.0_fp
-          obsvector(1 : ubound(obsvector, 1)) = 0.0_fp
-          icount = 1
-          nsta_use_tmp = 0
-          do j = 1, nsta
-            if(use_flag(j) .eqv. .false.) cycle
-            nsta_use_tmp = nsta_use_tmp + 1
+      !!Condition for exit particlefilter_search loop
+      if(maxval(likelihood_particle) .le. maxval_likelihood_particle) then
+        particlefilter_search_count = particlefilter_search_count + 1
+      else
+        maxval_likelihood_particle = maxval(likelihood_particle)
+      endif
+      if(particlefilter_search_count .ge. niteration) exit particlefilter_search
+      if(iteration_count .ge. iteration_count_max)    exit particlefilter_search
 
-            if(use_flag_tmp(j) .eqv. .true.) then
-              do i = 1, nev_master
-                normal_vector(1 : 3) = [sin(ray_azinc(2, j, evindex_master(i, ii, jj, kk)))  &
-                &                     * cos(ray_azinc(1, j, evindex_master(i, ii, jj, kk))), &  !!latitude (ynorth)
-                &                       sin(ray_azinc(2, j, evindex_master(i, ii, jj, kk)))  &
-                &                     * sin(ray_azinc(1, j, evindex_master(i, ii, jj, kk))), &  !!longitude (xeast)
-                &                       cos(ray_azinc(2, j, evindex_master(i, ii, jj, kk)))]    !!depth (down+)
-                matrix_const = pi * freq * evloc_master(evindex_master(i, ii, jj, kk))%qinv &
-                &                        / evloc_master(evindex_master(i, ii, jj, kk))%vel  &
-                &                        + 1.0_fp / hypodist(j, evindex_master(i, ii, jj, kk))
-                inversion_matrix(icount, 1) = 1.0_fp * matrix_const * normal_vector(1)
-                inversion_matrix(icount, 2) = 1.0_fp * matrix_const * normal_vector(2)
-                inversion_matrix(icount, 3) = 1.0_fp * matrix_const * normal_vector(3)
-                inversion_matrix(icount, 3 + i) = 1.0_fp
+      !!redistribute particle
+      particle_probability(1) = likelihood_particle(1) * normalize_likelihood
+      do ii = 2, nparticle
+        particle_probability(ii) = particle_probability(ii - 1) + likelihood_particle(ii) * normalize_likelihood
+      enddo
+      do jj = 1, nparticle
+        call gen_random_number(randomnumber_status, rnd)
+        do ii = 1, nparticle
+          if(rnd .le. particle_probability(ii)) exit
+        enddo
+        if(ii .gt. nparticle) ii = nparticle
+        call gen_random_number(randomnumber_status, rnd1)
+        call gen_random_number(randomnumber_status, rnd2)
+        rnd = sqrt(-2.0_fp * log(rnd1)) * cos(2.0_fp * pi * rnd2)
+        lon_particle_new(jj) = particle_loc(ii)%lon + rnd * sigma_lonlat
+        rnd = sqrt(-2.0_fp * log(rnd1)) * sin(2.0_fp * pi * rnd2)
+        lat_particle_new(jj) = particle_loc(ii)%lat + rnd * sigma_lonlat
+        call gen_random_number(randomnumber_status, rnd1)
+        call gen_random_number(randomnumber_status, rnd2)
+        rnd = sqrt(-2.0_fp * log(rnd1)) * cos(2.0_fp * pi * rnd2)
+        depth_particle_new(jj) = particle_loc(ii)%depth + rnd * sigma_depth
+      enddo       
 
-                obsvector(icount) &
-                &  = log(obsamp_sub(j, k) / obsamp_master(j, evindex_master(i, ii, jj, kk))) &
-                &  +     matrix_const * (evloc_master(evindex_master(i, ii, jj, kk))%ynorth * normal_vector(1) &
-                &                     +  evloc_master(evindex_master(i, ii, jj, kk))%xeast  * normal_vector(2) &
-                &                     +  evloc_master(evindex_master(i, ii, jj, kk))%depth  * normal_vector(3))
+      particle_loc(1 : nparticle)%lon   = lon_particle_new(1 : nparticle)
+      particle_loc(1 : nparticle)%lat   = lat_particle_new(1 : nparticle)
+      particle_loc(1 : nparticle)%depth = depth_particle_new(1 : nparticle)
+      do jj = 1, nparticle
+        particle_loc(jj)%xeast = (particle_loc(jj)%lon - mean_lon) * deg2rad &
+        &                      * (r_earth - mean_depth) * sin(pi * 0.5_fp - mean_lat * deg2rad)
+        particle_loc(jj)%ynorth = (particle_loc(jj)%lat - mean_lat) * deg2rad * (r_earth - mean_depth)
+      enddo
+    enddo particlefilter_search
 
-                icount = icount + 1
-              enddo
-            endif
-          enddo
-          ndata = icount - 1
+    !!location
+    max_likelihood_loc = maxloc(likelihood_particle)
 
-
-          !!calculate mean data residual
-          residual_sum = 0.0_fp
-          icount = 0
-          do i = 1, ndata
-            if(dot_product(inversion_matrix_org(i, 1 : 3 + nev_master), obsvector(1 : 3 + nev_master)) .eq. 0.0_fp) &
-            &  cycle
-            icount = icount + 1
-            residual_sum = residual_sum &
-            &  + (obsvector_org(i) &
-            &  -  dot_product(inversion_matrix_org(i, 1 : 3 + nev_master), obsvector(1 : 3 + nev_master))) ** 2
-          enddo
-          residual_sum = residual_sum / real(icount, kind = dp)
-          if(icount .lt. nsta) residual_sum = real(huge, kind = dp)
-
-          evamp_sub_tmp = 0.0_fp
-          do i = 1, nev_master
-            evamp_sub_tmp = evamp_sub_tmp + log(exp(obsvector(3 + i)) * evamp_master_ratio(evindex_master(i, ii, jj, kk)))
-            !print *, i, ii, jj, kk, evamp_sub_tmp, obsvector(3 + i), evamp_master_ratio(evindex_master(i, ii, jj, kk))
-          enddo
-          evamp_sub_tmp = exp(evamp_sub_tmp / real(nev_master, kind = fp))
-
-          if(residual_sum .lt. data_residual(k)) then
-          !if(evamp_sub_tmp .gt. evamp_tmp(k)) then
-            print *, lon_cor_w + dlon_cor * real(ii - 1, kind = fp), &
-            &        lat_cor_s + dlat_cor * real(jj - 1, kind = fp), &
-            &        z_cor_min + dz_cor * real(kk - 1, kind = fp), residual_sum, evamp_sub_tmp
-            evamp_tmp(k) = evamp_sub_tmp
-            data_residual(k) = residual_sum
-            nsta_use_min(k)  = nsta_use_tmp
-            inversion_matrix_min(1 : ubound(inversion_matrix, 1), 1 : ubound(inversion_matrix, 2)) &
-            &  = inversion_matrix_org(1 : ubound(inversion_matrix, 1), 1 : ubound(inversion_matrix, 2))
-            obsvector_min(1 : ubound(obsvector, 1)) = obsvector(1 : ubound(obsvector, 1))
-            evloc_sub(k)%ynorth = obsvector(1)
-            evloc_sub(k)%xeast  = obsvector(2)
-            evloc_sub(k)%depth  = obsvector(3)
-            do i = 1, nev_master
-              evamp_sub(i, k)%sourceamp = exp(obsvector(3 + i))
-              evamp_sub(i, k)%evindex   = evindex_master(i, ii, jj, kk)
-            enddo
-          endif
-    if(nsta_use_min(k) .lt. nsta_use_minimum) cycle
-
-    evloc_sub(k)%lat = mean_lat + (evloc_sub(k)%ynorth / (r_earth - mean_depth) * rad2deg)
-    evloc_sub(k)%lon = mean_lon &
-    &                + ((evloc_sub(k)%xeast / ((r_earth - mean_depth) * sin(pi * 0.5_fp - mean_lat * deg2rad))) * rad2deg)
-
-    !print '(4(f8.4, 1x))', lon_tmp, lat_tmp, depth_tmp, data_residual(k)
-
-    !!calculate residual and its variance
-    mean_residual = 0.0_fp
-    do i = 1, nsta_use_min(k) * nev_master
-      mean_residual = mean_residual + obsvector_org(i) &
-      &             - dot_product(inversion_matrix_min(i, 1 : 3 + nev_master), obsvector_min(1 : 3 + nev_master))
-    enddo
-    mean_residual = mean_residual / real(nsta_use_min(k) * nev_master, kind = fp)
-    sigma_residual = 0.0_fp
-    do i = 1, nsta_use_min(k) * nev_master
-      sigma_residual = sigma_residual &
-      &  + (obsvector_org(i) - dot_product(inversion_matrix_min(i, 1 : 3 + nev_master), obsvector_min(1 : 3 + nev_master)) &
-      &  - mean_residual) ** 2
-    enddo
-    sigma_residual = sigma_residual / real(nsta_use_min(k) * nev_master - 1, kind = fp)
-   
-    allocate(error_matrix(1 : 3 + nev_master, 1 : 3 + nev_master))
-    allocate(ipiv(1 : ubound(error_matrix, 1)))
-    error_matrix(1 : 3 + nev_master, 1 : 3 + nev_master) = matmul(transpose(inversion_matrix_min), inversion_matrix_min)
-#if defined (MKL)
-    call getrf(error_matrix, ipiv)
-    call getri(error_matrix, ipiv)
-#else
-    call la_getrf(error_matrix, ipiv)
-    call la_getri(error_matrix, ipiv)
-#endif
-    evloc_sub(k)%sigma_x     = sqrt(sigma_residual * error_matrix(1, 1))
-    evloc_sub(k)%sigma_y     = sqrt(sigma_residual * error_matrix(2, 2))
-    evloc_sub(k)%sigma_depth = sqrt(sigma_residual * error_matrix(3, 3))
-    do i = 1, nev_master
-      evamp_sub(i, k)%sigma_sourceamp = sqrt(sigma_residual * error_matrix(3 + i, 3 + i))
-    enddo
-
-    deallocate(error_matrix, ipiv)
+    evloc_sub(k) = particle_loc(max_likelihood_loc(1))
+    evamp_sub(k) = exp(log_sourceamp_particle(max_likelihood_loc(1)))
   enddo        !!nsubevent
 
   !!output result
-  resultfile_tmp = trim(resultfile) // "_evloc_sub.txt"
-  open(unit = 10, file = trim(resultfile_tmp))
-
-#if defined (WIN) || defined (SAC)
-  write(10, '(a)') "# longitude sigma_lon latitude sigma_lat depth sigma_depth residual_sum nsta ot_tmp"
-  do i = 1, nsubevent
-    ot_tmp = ot_begin + ot_shift * real(i - 1, kind = fp)
-
-    sigma_lon = evloc_sub(i)%sigma_x / ((r_earth - mean_depth) * sin(pi * 0.5_fp - mean_lat * deg2rad)) * rad2deg
-    sigma_lat = evloc_sub(i)%sigma_y / (r_earth - mean_depth) * rad2deg
-
-    write(10, '(7(e15.8, 1x), i0, 1x, f7.1)') &
-    &          evloc_sub(i)%lon, sigma_lon, &
-    &          evloc_sub(i)%lat, sigma_lat, &
-    &          evloc_sub(i)%depth, evloc_sub(i)%sigma_depth, data_residual(i), nsta_use_min(i), ot_tmp
-
-    write(0, '(a, i0, a, f8.1)')  "subevent index = ", i, " ot_tmp = ", ot_tmp
-    write(0, '(a, 2(e14.7, 1x))') "longitude and sigma_lon = ", evloc_sub(i)%lon, sigma_lon
-    write(0, '(a, 2(e14.7, 1x))') "latitude and sigma_lat = ",  evloc_sub(i)%lat, sigma_lat
-    write(0, '(a, 2(e14.7, 1x))') "depth and sigma_depth = ",   evloc_sub(i)%depth, evloc_sub(i)%sigma_depth
-  enddo
-  close(10)
-#else
-  write(10, '(a)') "# longitude sigma_lon latitude sigma_lat depth sigma_depth residual_sum nsta"
-  do i = 1, nsubevent
-    sigma_lon = evloc_sub(i)%sigma_x / ((r_earth - mean_depth) * sin(pi * 0.5_fp - mean_lat * deg2rad)) * rad2deg
-    sigma_lat = evloc_sub(i)%sigma_y / (r_earth - mean_depth) * rad2deg
-    write(10, '(7(e15.8, 1x), i0)') &
-    &          evloc_sub(i)%lon, sigma_lon, &
-    &          evloc_sub(i)%lat, sigma_lat, &
-    &          evloc_sub(i)%depth, evloc_sub(i)%sigma_depth, data_residual(i), nsta_use_min(i)
-    write(0, '(a, i0)')  "subevent index = ", i
-    write(0, '(a, 2(e14.7, 1x))') "longitude and sigma_lon = ", evloc_sub(i)%lon, sigma_lon
-    write(0, '(a, 2(e14.7, 1x))') "latitude and sigma_lat = ",  evloc_sub(i)%lat, sigma_lat
-    write(0, '(a, 2(e14.7, 1x))') "depth and sigma_depth = ",   evloc_sub(i)%depth, evloc_sub(i)%sigma_depth
-    write(0, '(a, e14.7)') "xeast = ", evloc_sub(i)%xeast
-    write(0, '(a, e14.7)') "ynorth = ", evloc_sub(i)%ynorth
-  enddo
-  close(10)
-#endif
-
-  resultfile_tmp = trim(resultfile) // "_evamp_sub.txt"
-  open(unit = 10, file = trim(resultfile_tmp))
-  write(10, '(a)') "# masterevent index, amplitude ratio, and error of amplitude ratio"
-  do j = 1, nsubevent
-#if defined (WIN) || defined (SAC)
-    ot_tmp = ot_begin + ot_shift * real(j - 1, kind = fp)
-    cfmt = '(x(i0, 1x), f8.1)'
-    write(cfmt(2 : 2), '(i1)') nev_master
-    write(10, cfmt) (evamp_sub(i, j)%evindex, i = 1, nev_master), ot_tmp
-#else
-    cfmt = '(x(i0, 1x))'
-    write(cfmt(2 : 2), '(i1)') nev_master
-    write(10, cfmt) (evamp_sub(i, j)%evindex, i = 1, nev_master)
-#endif
-    cfmt = '(x(e15.7, 1x))'
-    write(cfmt(2 : 2), '(i1)') nev_master
-    write(10, cfmt) (evamp_sub(i, j)%sourceamp, i = 1, nev_master)
-    write(10, cfmt) (evamp_sub(i, j)%sigma_sourceamp, i = 1, nev_master)
-  enddo
-  close(10)
-
   stop
 end program AmplitudeSourceLocation_multimasterevent_pf
 
