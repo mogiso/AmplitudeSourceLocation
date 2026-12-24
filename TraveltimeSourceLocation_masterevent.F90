@@ -26,7 +26,6 @@ program TraveltimeSourceLocation_masterevent
 
   implicit none
 
-  integer,              parameter :: wavetype = 1    !!1 for P-wave, 2 for S-wave
   !!Range for velocity and attenuation structure
   real(kind = fp),      parameter :: lon_str_w = 143.5_fp, lon_str_e = 144.1_fp
   real(kind = fp),      parameter :: lat_str_s = 43.0_fp, lat_str_n = 43.50_fp
@@ -70,9 +69,10 @@ program TraveltimeSourceLocation_masterevent
   real(kind = dp)                 :: topography_interpolate, dlon_topo, dlat_topo, qinv_interpolate
 
   integer                         :: nlon_topo, nlat_topo, nsta, nsubevent, lon_index, lat_index, z_index, &
-  &                                 i, j, ii, jj, kk, icount, ncount, nsta_use, ios
+  &                                 i, j, ii, jj, kk, icount, ncount, nsta_use, ios, wavetype
  
   character(len = 129)            :: topo_grd, station_param, masterevent_param, subevent_param, resultfile
+  character(len = 2)              :: c_wavetype
 
 #if defined (RAY_BENDING)
   integer,                parameter :: ndiv_raypath = 10
@@ -87,17 +87,20 @@ program TraveltimeSourceLocation_masterevent
   !$ integer                      :: omp_thread
 
   icount = iargc()
-  if(icount .ne. 5) then
+  if(icount .ne. 6) then
     write(0, '(a)', advance="no") "usage: ./ttime_masterevent "
     write(0, '(a)', advance="no") "(topography_grd) (station_param_file) (masterevent_param_file) (subevent_param_file) "
-    write(0, '(a)')               "(result_file)"
+    write(0, '(a)')               "(wavetype) (result_file)"
     error stop
   endif
   call getarg(1, topo_grd)
   call getarg(2, station_param)
   call getarg(3, masterevent_param)
   call getarg(4, subevent_param)
-  call getarg(5, resultfile)
+  call getarg(5, c_wavetype); read(c_wavetype, *) wavetype
+  call getarg(6, resultfile)
+
+  if(wavetype .ne. 1 .and. wavetype .ne. 2) wavetype = 1
 
   !!read topography file (netcdf grd format)
   call read_grdfile_2d(topo_grd, lon_topo, lat_topo, topography)
@@ -184,7 +187,8 @@ program TraveltimeSourceLocation_masterevent
   
   !$omp parallel default(none), &
   !$omp&         shared(nsta, evlon_master, evlat_master, evdp_master, stlon, stlat, stdp, hypodist, ray_azinc, &
-  !$omp&                dist_min, lon_topo, lat_topo, dlon_topo, dlat_topo, topography, nlon_topo, nlat_topo, velocity, qinv), &
+  !$omp&                dist_min, lon_topo, lat_topo, dlon_topo, dlat_topo, topography, nlon_topo, nlat_topo, &
+  !$omp&                velocity, qinv), &
   !$omp&         private(epdist, az_ini, epdelta, lon_index, lat_index, z_index, dinc_angle_org, dinc_angle, &
   !$omp&                 inc_angle_ini_min, inc_angle_ini, lon_tmp, lat_tmp, depth_tmp, az_tmp, inc_angle_tmp, &
   !$omp&                 xgrid, ygrid, zgrid, val_1d, val_2d, val_3d, topography_interpolate, &
@@ -453,7 +457,8 @@ program TraveltimeSourceLocation_masterevent
   data_variance = 0.0_fp
   do i = 1, nsta_use * nsubevent
     data_variance = data_variance + (data_residual &
-    &             - (obsvector_copy(i) - dot_product(inversion_matrix(i, 1 : 4 * nsubevent), obsvector(1 : 4 * nsubevent)))) ** 2
+    &             - (obsvector_copy(i) &
+    &              - dot_product(inversion_matrix(i, 1 : 4 * nsubevent), obsvector(1 : 4 * nsubevent)))) ** 2
   enddo
   data_variance = data_variance / real(nsta_use * nsubevent - 1, kind = fp)
 
