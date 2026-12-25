@@ -144,7 +144,7 @@ program AmplitudeSourceLocation_multimasterevent_pf
 
   !!particlefilter parameters
   integer,               parameter  :: nparticle = 1000, niteration = 3, iteration_count_max = 10
-  real(kind = dp),       parameter  :: stddev_amp = 0.1_dp, stddev_lonlat = 0.005_dp, stddev_depth = 0.1_dp, &
+  real(kind = dp),       parameter  :: stddev_amp = 0.1_dp, stddev_lonlat = 0.002_dp, stddev_depth = 0.1_dp, &
   &                                    particle_lon_w = 143.9_dp, particle_lon_e = 144.2_dp, &
   &                                    particle_lat_s = 43.3_dp, particle_lat_n = 43.5_dp, &
   &                                    particle_depth_min = -1.0_dp, particle_depth_max = 5.0_dp, &
@@ -225,10 +225,6 @@ program AmplitudeSourceLocation_multimasterevent_pf
   call getarg(7, resultfile)
 #endif
 
-#if defined (DAMPED)
-  write(0, '(a)') "-DDAMPED set"
-#endif
-
 #if defined (WIN) || defined (SAC)
   write(0, '(a, 3(f5.2, 1x))') "Bandpass filter parameter fl, fh, fs (Hz) = ", fl, fh, fs
   freq = (fl + fh) * 0.5_dp
@@ -290,6 +286,7 @@ program AmplitudeSourceLocation_multimasterevent_pf
     nev_master = nev_master + 1
   enddo
   nev_master = nev_master / 2
+  nev_master = 1
   allocate(evloc_master(1 : nev_master), log_evamp_master_ratio(1 : nev_master))
   allocate(obsamp_master(1 : nsta, 1 : nev_master))
   rewind(unitnum)
