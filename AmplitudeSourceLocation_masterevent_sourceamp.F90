@@ -29,7 +29,6 @@ program AmplitudeSourceLocation_masterevent_sourceamp
     integer         :: evindex
   end type eventsourceamp
 
-  integer,            parameter :: wavetype = 2          !!1 for P-wave, 2 for S-wave
   integer,            parameter :: nsta_use_minimum = 5
   !!Range for velocity and attenuation structure
   !!whole Japan
@@ -40,15 +39,6 @@ program AmplitudeSourceLocation_masterevent_sourceamp
   integer,            parameter :: nlon_str  = int((lon_str_e - lon_str_w) / dlon_str) + 1
   integer,            parameter :: nlat_str  = int((lat_str_n - lat_str_s) / dlat_str) + 1
   integer,            parameter :: nz_str    = int((z_str_max - z_str_min) / dz_str)   + 1
-
-  !!traveltime correction table
-  real(kind = fp),    parameter :: lon_cor_w = 130.4_fp, lon_cor_e = 131.7_fp
-  real(kind = fp),    parameter :: lat_cor_s = 32.4_fp,  lat_cor_n = 33.2_fp
-  real(kind = fp),    parameter :: z_cor_min = 5.0_fp,   z_cor_max = 10.0_fp
-  real(kind = fp),    parameter :: dlon_cor = 0.05_fp, dlat_cor = 0.05_fp, dz_cor = 1.0_fp
-  integer,            parameter :: nlon_cor = int((lon_cor_e - lon_cor_w) / dlon_cor) + 1
-  integer,            parameter :: nlat_cor = int((lat_cor_n - lat_cor_s) / dlat_cor) + 1
-  integer,            parameter :: nz_cor   = int((z_cor_max - z_cor_min) / dz_cor)   + 1
 
   real(kind = fp),    allocatable :: stlon(:), stlat(:), stdp(:), ttime(:, :), ttime_cor(:, :)
   character(len = 6), allocatable :: stname(:)
@@ -75,10 +65,11 @@ program AmplitudeSourceLocation_masterevent_sourceamp
   &                                sigma_attenuationcoef, mean_vel, ratio_dist_max
   real(kind = dp)               :: topography_interpolate, dlon_topo, dlat_topo
   integer                       :: nlon_topo, nlat_topo, nsta, lon_index, lat_index, z_index, i, j, k, ii, jj, kk, &
-  &                                icount, nsta_use, ios, ref_evindex, nev_master, neventpair, neventpair_max
+  &                                icount, nsta_use, ios, ref_evindex, nev_master, neventpair, neventpair_max, &
+  &                                wavetype
   character(len = 129)          :: topo_grd, station_param, masterevent_param, resultfile, outfile
   character(len = 20)           :: freq_t, ratio_dist_max_t
-  character(len = 3)            :: ref_evindex_t
+  character(len = 3)            :: ref_evindex_t, wavetype_t
 
   !!Psuedobending parameters
   integer,                parameter :: ndiv_raypath = 10
@@ -98,19 +89,21 @@ program AmplitudeSourceLocation_masterevent_sourceamp
 
   icount = iargc()
 
-  if(icount .ne. 7) then
+  if(icount .ne. 8) then
     write(0, '(a)', advance="no") "usage: ./asl_masterevent_sourceamp "
-    write(0, '(a)', advance="no") "(topography_grd) (station_param_file) (masterevent_param_file) "
+    write(0, '(a)', advance="no") "(topography_grd) (station_param_file) (masterevent_param_file) (wavetype) "
     write(0, '(a)')               "(frequency) (reference event index) (maximum_interevent_distance) (result_file)"
     error stop
   endif
   call getarg(1, topo_grd)
   call getarg(2, station_param)
   call getarg(3, masterevent_param)
-  call getarg(4, freq_t); read(freq_t, *) freq
-  call getarg(5, ref_evindex_t); read(ref_evindex_t, *) ref_evindex
-  call getarg(6, ratio_dist_max_t); read(ratio_dist_max_t, *) ratio_dist_max
-  call getarg(7, resultfile)
+  call getarg(4, wavetype_t); read(wavetype_t, *) wavetype
+  call getarg(5, freq_t); read(freq_t, *) freq
+  call getarg(6, ref_evindex_t); read(ref_evindex_t, *) ref_evindex
+  call getarg(7, ratio_dist_max_t); read(ratio_dist_max_t, *) ratio_dist_max
+  call getarg(8, resultfile)
+  if(wavetype .ne. 1 .and. wavetype .ne. 2) wavetype = 2
 
   !!set velocity/attenuation structure
   call set_velocity(z_str_min, dz_str, velocity, qinv)

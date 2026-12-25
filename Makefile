@@ -62,7 +62,7 @@ else
     OPTS	= -O0
     #FFLAGS	= -Wall 
     #OPTS	= -O2
-    DEFS	= -DDOUBLE -DJMA2001 -DSAC -DDAMPED -DTESTDATA
+    DEFS	= -DDOUBLE -DV_MEA1D -DDAMPED -DTESTDATA
     INCDIR	= -I. -I${LAPACK_INC} -I${LAPACK95_INC} -I${NETCDF_FORTRAN_INC}
     LIBDIR	= -L${LAPACK_LIB} -L${LAPACK95_LIB} -L${NETCDF_FORTRAN_LIB}
     LIBS	= -lnetcdff -llapack95 -llapack -lblas
@@ -125,7 +125,7 @@ calc_env_amplitude: calc_env_amplitude.o nrtype.o constants.o calc_bpf_order.o c
 asl_multimasterevent_pf: AmplitudeSourceLocation_multimasterevent_pf.o nrtype.o constants.o raybending.o read_sacfile.o \
 	set_velocity_model.o linear_interpolation.o greatcircle.o grdfile_io.o m_win.o m_util.o m_winch.o \
 	calc_bpf_order.o calc_bpf_coef.o tandem.o def_gridpoint.o particlefilter_functions.o random_number.o \
-	xorshift1024star.o sort.o
+	xorshift1024star.o sort.o itoa.o
 	$(FC) -o $@ $^ $(OPTS) $(LIBDIR) $(LIBS) $(FFLAGS) $(INCDIR)
 
 asl_masterevent_ttimecor: AmplitudeSourceLocation_masterevent_ttimecor.o nrtype.o constants.o set_velocity_model.o \
@@ -153,7 +153,7 @@ AmplitudeSourceLocation_synthwave.o: nrtype.o constants.o rayshooting.o read_sac
 TraveltimeSourceLocation_masterevent.o: nrtype.o constants.o rayshooting.o set_velocity_model.o \
 					linear_interpolation.o greatcircle.o grdfile_io.o raybending.o def_gridpoint.o
 
-AmplitudeSourceLocation_multimasterevent_pf.o: nrtype.o constants.o raybending.o set_velocity_model.o \
+AmplitudeSourceLocation_multimasterevent_pf.o: nrtype.o constants.o raybending.o set_velocity_model.o itoa.o \
 					linear_interpolation.o greatcircle.o grdfile_io.o m_winch.o m_util.o \
 					calc_bpf_order.o calc_bpf_coef.o tandem.o read_sacfile.o random_number.o \
 					particlefilter_functions.o xorshift1024star.o sort.o particlefilter_functions.o
