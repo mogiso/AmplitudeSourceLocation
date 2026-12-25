@@ -24,6 +24,7 @@ program AmplitudeSourceLocation_multimasterevent_pf
   use random_number
   use xorshift1024star
   use sort
+  use itoa
 
 #if defined (WIN)
   use m_win
@@ -43,30 +44,30 @@ program AmplitudeSourceLocation_multimasterevent_pf
   implicit none
 
   type location
-    real(kind = fp) :: lon, lat, xeast, ynorth, depth, vel, qinv, stderr_x, stderr_y, stderr_depth
+    real(kind = dp) :: lon, lat, xeast, ynorth, depth, vel, qinv, stderr_x, stderr_y, stderr_depth
   end type location
   !type evsourceamp
-  !  real(kind = fp) :: sourceamp, stderr_sourceamp
+  !  real(kind = dp) :: sourceamp, stderr_sourceamp
   !  integer         :: evindex
   !end type evsourceamp
 
   integer,            parameter :: wavetype = 2          !!1 for P-wave, 2 for S-wave
   integer,            parameter :: nsta_use_minimum = 5
-  real(kind = fp),    parameter :: snratio_accept = 0.0_dp
-  real(kind = fp),    parameter :: damp_weight = 0.1_dp
+  real(kind = dp),    parameter :: snratio_accept = 0.0_dp
+  real(kind = dp),    parameter :: damp_weight = 0.1_dp
   !!Range for velocity and attenuation structure
   !!whole Japan
-  real(kind = fp),    parameter :: lon_str_w = 122.0_dp, lon_str_e = 150.0_dp
-  real(kind = fp),    parameter :: lat_str_s =  23.0_dp, lat_str_n = 46.0_dp
-  real(kind = fp),    parameter :: z_str_min =  -3.0_dp, z_str_max = 100.0_dp
-  real(kind = fp),    parameter :: dlon_str  =   0.1_dp, dlat_str  = 0.1_dp, dz_str = 1.0_dp
+  real(kind = dp),    parameter :: lon_str_w = 122.0_dp, lon_str_e = 150.0_dp
+  real(kind = dp),    parameter :: lat_str_s =  23.0_dp, lat_str_n = 46.0_dp
+  real(kind = dp),    parameter :: z_str_min =  -3.0_dp, z_str_max = 100.0_dp
+  real(kind = dp),    parameter :: dlon_str  =   0.1_dp, dlat_str  = 0.1_dp, dz_str = 1.0_dp
   integer,            parameter :: nlon_str  = int((lon_str_e - lon_str_w) / dlon_str) + 1
   integer,            parameter :: nlat_str  = int((lat_str_n - lat_str_s) / dlat_str) + 1
   integer,            parameter :: nz_str    = int((z_str_max - z_str_min) / dz_str)   + 1
 
 #if defined (WIN) /* use win-format waveform file for input waveforms */
   real(kind = dp),    parameter   :: order = 1.0e+6_dp
-  real(kind = fp),    allocatable :: sampling(:), begin(:)
+  real(kind = dp),    allocatable :: sampling(:), begin(:)
   real(kind = dp),    allocatable :: waveform_obs(:, :)
   integer,            allocatable :: ikey(:), sampling_int(:), waveform_obs_int(:, :), npts_win(:, :), npts(:)
   character(len = 4), allocatable :: st_winch(:)
@@ -84,19 +85,19 @@ program AmplitudeSourceLocation_multimasterevent_pf
 #endif
   character(len = 3), parameter   :: sacfile_extension = "sac"
   real(kind = dp),    allocatable :: waveform_obs(:, :)
-  real(kind = fp),    allocatable :: begin(:), sampling(:), stime(:)
+  real(kind = dp),    allocatable :: begin(:), sampling(:), stime(:)
   integer,            allocatable :: npts(:)
   character(len = 129)            :: sacfile, sacfile_index
   character(len = 10)             :: cmpnm
 #endif
 
-  real(kind = fp),    allocatable :: stlon(:), stlat(:), stdp(:), ttime_cor(:, :)
+  real(kind = dp),    allocatable :: stlon(:), stlat(:), stdp(:), ttime_cor(:, :)
   character(len = 6), allocatable :: stname(:)
   logical,            allocatable :: use_flag(:), use_flag_tmp(:)
   character(len = 10)             :: freq_t
 
 #if defined (WIN) || defined (SAC)
-  real(kind = fp)                 :: ot_begin, ot_end, ot_shift, ot_tmp, rms_tw, amp_avg
+  real(kind = dp)                 :: ot_begin, ot_end, ot_shift, ot_tmp, rms_tw, amp_avg
   character(len = 10)             :: ot_begin_t, ot_end_t, ot_shift_t, rms_tw_t
 #endif
 
@@ -107,54 +108,52 @@ program AmplitudeSourceLocation_multimasterevent_pf
   real(kind = dp)                 :: fl, fh, fs, gn, c
   integer                         :: m, n
 
-  real(kind = fp),    parameter :: alt_to_depth = -1.0e-3_dp
+  real(kind = dp),    parameter :: alt_to_depth = -1.0e-3_dp
   real(kind = dp),    parameter :: huge = 1.0e+38_dp
 
   type(location),     allocatable :: evloc_master(:), evloc_sub(:)
   !type(evsourceamp),  allocatable :: evamp_sub(:, :)
-  real(kind = fp),    allocatable :: evamp_sub(:)
+  real(kind = dp),    allocatable :: evamp_sub(:)
 
-  real(kind = fp)               :: velocity(1 : nlon_str, 1 : nlat_str, 1 : nz_str, 1 : 2), &
+  real(kind = dp)               :: velocity(1 : nlon_str, 1 : nlat_str, 1 : nz_str, 1 : 2), &
   &                                qinv(1 : nlon_str, 1 : nlat_str, 1 : nz_str, 1 : 2), &
   &                                val_2d(1 : 2, 1 : 2), val_3d(1 : 2, 1 : 2, 1 : 2), &
   &                                xgrid(1 : 2), ygrid(1 : 2), zgrid(1 : 2), normal_vector(1 : 3) 
   real(kind = dp),  allocatable :: topography(:, :), lon_topo(:), lat_topo(:)
-  real(kind = fp),  allocatable :: obsamp_master(:, :), obsamp_sub(:, :), obsamp_noise(:), &
+  real(kind = dp),  allocatable :: obsamp_master(:, :), obsamp_sub(:, :), obsamp_noise(:), &
   &                                hypodist(:, :), ray_azinc(:, :, :), evdist_master(:), log_evamp_master_ratio(:)
-  real(kind = fp)               :: epdist, epdelta, mean_lon, mean_lat, mean_depth, &
+  real(kind = dp)               :: epdist, epdelta, mean_lon, mean_lat, mean_depth, &
   &                                ttime_tmp, matrix_const, log_masterevent_sourceamp, siteamp_tmp, &
   &                                stderr_logamp, stderr_lon, stderr_lat, stderr_depth
   real(kind = dp)               :: topography_interpolate, dlon_topo, dlat_topo, freq
   integer                       :: nlon_topo, nlat_topo, nsta, nsubevent, lon_index, lat_index, z_index, &
   &                                i, j, k, ii, jj, kk, evindex_tmp, icount, nsta_use, ios, time_index, nev_master, &
-  &                                nsta_use_tmp, unitnum, outunit
+  &                                unitnum, outunit
   character(len = 129)          :: topo_grd, station_param, masterevent_param, subevent_param, resultfile, &
   &                                masterevent_sourceampfile, particle_outfile
-  character(len = 20)           :: cfmt
-  character(len = 3)            :: nev_master_t
+  character(len = 4)            :: cindex
 
   !!Psuedobending parameters
   integer,                parameter :: ndiv_raypath = 10
   integer,                parameter :: nraypath_ini = 4
-  real(kind = fp)                   :: raypath_lon((nraypath_ini - 1) * 2 ** ndiv_raypath + 1), &
+  real(kind = dp)                   :: raypath_lon((nraypath_ini - 1) * 2 ** ndiv_raypath + 1), &
   &                                    raypath_lat((nraypath_ini - 1) * 2 ** ndiv_raypath + 1), &
   &                                    raypath_dep((nraypath_ini - 1) * 2 ** ndiv_raypath + 1)
   integer                           :: nraypath
 
   !!particlefilter parameters
-  integer,               parameter  :: nparticle = 1000, niteration = 3, iteration_count_max = 4
-  real(kind = fp),       parameter  :: stderr_amp = 0.1_dp, stderr_lonlat = 0.05_dp, stderr_depth = 1.0_dp, &
-  &                                    particle_lon_w = 144.0_dp, particle_lon_e = 145.0_dp, &
-  &                                    particle_lat_s = 43.0_dp, particle_lat_n = 44.0_dp, &
+  integer,               parameter  :: nparticle = 1000, niteration = 3, iteration_count_max = 10
+  real(kind = dp),       parameter  :: stddev_amp = 0.1_dp, stddev_lonlat = 0.005_dp, stddev_depth = 0.1_dp, &
+  &                                    particle_lon_w = 143.9_dp, particle_lon_e = 144.2_dp, &
+  &                                    particle_lat_s = 43.3_dp, particle_lat_n = 43.5_dp, &
   &                                    particle_depth_min = -1.0_dp, particle_depth_max = 5.0_dp, &
   &                                    c0 = 0.5_dp, c1 = 2.0_dp, k0 = 1.0_dp
-  type(location)                    :: particle_loc(1 : nparticle)
-  real(kind = fp)                   :: likelihood_particle(1 : nparticle), log_sourceamp_particle(1 : nparticle), &
-  &                                    lon_particle_new(1 : nparticle), lat_particle_new(1 : nparticle), &
-  &                                    depth_particle_new(1 : nparticle), particle_probability(1 : nparticle)
-  real(kind = fp)                   :: kahan_val1, kahan_val2, residual, likelihood_tmp, likelihood_sum_tmp, &
+  type(location)                    :: particle_loc(1 : nparticle), particle_newloc(1 : nparticle)
+  real(kind = dp)                   :: likelihood_particle(1 : nparticle), log_sourceamp_particle(1 : nparticle), &
+  &                                    particle_probability(1 : nparticle)
+  real(kind = dp)                   :: kahan_val1, kahan_val2, residual, likelihood_tmp, likelihood_sum_tmp, &
   &                                    maxval_likelihood_particle, rnd, rnd1, rnd2, normalize_likelihood
-  real(kind = fp), allocatable      :: log_sourceamp_tmp(:)
+  real(kind = dp), allocatable      :: log_sourceamp_tmp(:)
   integer                           :: max_likelihood_loc(1), iteration_count, particlefilter_search_count
   type(xorshift1024star_state)      :: randomnumber_status
 
@@ -162,12 +161,12 @@ program AmplitudeSourceLocation_multimasterevent_pf
   icount = iargc()
 
 #if defined (WIN)
-  if(icount .ne. 16) then
-    write(0, '(a)', advance = "no") "usage: ./asl_masterevent "
+  if(icount .ne. 15) then
+    write(0, '(a)', advance = "no") "usage: ./asl_multimasterevent_pf "
     write(0, '(a)', advance = "no") "(topography_grd) (station_param_file) (masterevent_param_file) "
     write(0, '(a)', advance = "no") "(masterevent_sourceamp_file) (win_waveform) (win_chfile) "
     write(0, '(a)', advance = "no") "(component name) (fl) (fh) (fs) (ot_begin) (ot_end) (ot_shift) (rms_time_window_length) "
-    write(0, '(a)')                 "(nev_master) (result_file)"
+    write(0, '(a)')                 "(result_file)"
     error stop
   endif
   call getarg(1,  topo_grd)
@@ -184,15 +183,14 @@ program AmplitudeSourceLocation_multimasterevent_pf
   call getarg(12, ot_end_t)    ; read(ot_end_t, *) ot_end
   call getarg(13, ot_shift_t)  ; read(ot_shift_t, *) ot_shift
   call getarg(14, rms_tw_t)    ; read(rms_tw_t, *) rms_tw
-  call getarg(15, nev_master_t); read(nev_master_t, *) nev_master
-  call getarg(16, resultfile)
+  call getarg(15, resultfile)
 #elif defined (SAC)
-  if(icount .ne. 15) then
-    write(0, '(a)', advance = "no") "usage: ./asl_masterevent "
+  if(icount .ne. 14) then
+    write(0, '(a)', advance = "no") "usage: ./asl_multimasterevent_pf "
     write(0, '(a)', advance = "no") "(topography_grd) (station_param_file) (masterevent_param_file) "
     write(0, '(a)', advance = "no") "(masterevent_sourceamp_file) (sacfile_index) "
     write(0, '(a)', advance = "no") "(component_name) (fl) (fh) (fs) (ot_begin) (ot_end) (ot_shift) (rms_time_window_length) "
-    write(0, '(a)')                 "(nev_master) (result_file)"
+    write(0, '(a)')                 "(result_file)"
     error stop
   endif
   call getarg(1,  topo_grd)
@@ -208,14 +206,13 @@ program AmplitudeSourceLocation_multimasterevent_pf
   call getarg(11, ot_end_t)    ; read(ot_end_t, *) ot_end
   call getarg(12, ot_shift_t)  ; read(ot_shift_t, *) ot_shift
   call getarg(13, rms_tw_t)    ; read(rms_tw_t, *) rms_tw
-  call getarg(14, nev_master_t); read(nev_master_t, *) nev_master
-  call getarg(15, resultfile)
+  call getarg(14, resultfile)
 #else
-  if(icount .ne. 8) then
-    write(0, '(a)', advance = "no") "usage: ./asl_masterevent "
+  if(icount .ne. 7) then
+    write(0, '(a)', advance = "no") "usage: ./asl_multimasterevent_pf "
     write(0, '(a)', advance = "no") "(topography_grd) (station_param_file) (masterevent_param_file) "
-    write(0, '(a)', adavnce = "no") "(masterevent_sourceamp_file) "
-    write(0, '(a)')                 "(subevent_param_file) (frequency) (nev_master) (result_file)"
+    write(0, '(a)', advance = "no") "(masterevent_sourceamp_file) "
+    write(0, '(a)')                 "(subevent_param_file) (frequency) (result_file)"
     error stop
   endif
   call getarg(1, topo_grd)
@@ -224,8 +221,7 @@ program AmplitudeSourceLocation_multimasterevent_pf
   call getarg(4, masterevent_sourceampfile)
   call getarg(5, subevent_param)
   call getarg(6, freq_t)      ; read(freq_t, *) freq
-  call getarg(7, nev_master_t); read(nev_master_t, *) nev_master
-  call getarg(8, resultfile)
+  call getarg(7, resultfile)
 #endif
 
 #if defined (DAMPED)
@@ -236,6 +232,8 @@ program AmplitudeSourceLocation_multimasterevent_pf
   write(0, '(a, 3(f5.2, 1x))') "Bandpass filter parameter fl, fh, fs (Hz) = ", fl, fh, fs
   freq = (fl + fh) * 0.5_dp
 #endif
+
+  call state_init_self(randomnumber_status)
 
   !!set velocity/attenuation structure
   call set_velocity(z_str_min, dz_str, velocity, qinv)
@@ -306,9 +304,9 @@ program AmplitudeSourceLocation_multimasterevent_pf
     mean_depth = mean_depth + evloc_master(j)%depth
   enddo
   close(unitnum)
-  mean_lon = mean_lon / real(nev_master, kind = fp)
-  mean_lat = mean_lat / real(nev_master, kind = fp)
-  mean_depth = mean_depth / real(nev_master, kind = fp)
+  mean_lon = mean_lon / real(nev_master, kind = dp)
+  mean_lat = mean_lat / real(nev_master, kind = dp)
+  mean_depth = mean_depth / real(nev_master, kind = dp)
 
   write(0, '(a, 3(f9.4, 1x))') "mean lon, lat, depth = ", mean_lon, mean_lat, mean_depth
 
@@ -321,9 +319,9 @@ program AmplitudeSourceLocation_multimasterevent_pf
     lon_index = int((evloc_master(i)%lon   - lon_str_w) / dlon_str) + 1
     lat_index = int((evloc_master(i)%lat   - lat_str_s) / dlat_str) + 1
     z_index   = int((evloc_master(i)%depth - z_str_min) / dz_str)   + 1
-    xgrid(1) = lon_str_w + real(lon_index - 1, kind = fp) * dlon_str; xgrid(2) = xgrid(1) + dlon_str
-    ygrid(1) = lat_str_s + real(lat_index - 1, kind = fp) * dlat_str; ygrid(2) = ygrid(1) + dlat_str
-    zgrid(1) = z_str_min + real(z_index   - 1, kind = fp) * dz_str  ; zgrid(2) = zgrid(1) + dz_str
+    xgrid(1) = lon_str_w + real(lon_index - 1, kind = dp) * dlon_str; xgrid(2) = xgrid(1) + dlon_str
+    ygrid(1) = lat_str_s + real(lat_index - 1, kind = dp) * dlat_str; ygrid(2) = ygrid(1) + dlat_str
+    zgrid(1) = z_str_min + real(z_index   - 1, kind = dp) * dz_str  ; zgrid(2) = zgrid(1) + dz_str
     val_3d(1 : 2, 1 : 2, 1 : 2) &
     &  = velocity(lon_index : lon_index + 1, lat_index : lat_index + 1, z_index : z_index + 1, wavetype)
     call linear_interpolation_3d(evloc_master(i)%lon, evloc_master(i)%lat, evloc_master(i)%depth, &
@@ -363,7 +361,7 @@ program AmplitudeSourceLocation_multimasterevent_pf
   enddo
   !!read all waveform data from win-formatted file
   call win__read_file(trim(win_filename), st_winch, sampling_int, nsec, tim, waveform_obs_int, npts_win)
-  sampling(1 : nsta) = 1.0_dp / real(sampling_int(1 : nsta), kind = fp)
+  sampling(1 : nsta) = 1.0_dp / real(sampling_int(1 : nsta), kind = dp)
   npts(1 : nsta)     = sampling_int(1 : nsta) * nsec
   begin(1 : nsta)    = 0.0_dp
   !!convert waveform data from digitized value to physical value, remove offset
@@ -435,10 +433,10 @@ program AmplitudeSourceLocation_multimasterevent_pf
     endif
   enddo
 
-  allocate(hypodist(1 : nsta, 1 : nev_master_max), ray_azinc(1 : 2, 1 : nsta, 1 : nev_master_max))
+  allocate(hypodist(1 : nsta, 1 : nev_master), ray_azinc(1 : 2, 1 : nsta, 1 : nev_master))
   
   !!calculate traveltime from each master event to each station        
-  masterevent_loop: do kk = 1, nev_master_max
+  masterevent_loop: do kk = 1, nev_master
     station_loop: do jj = 1, nsta
       !!calculate azimuth and hypocentral distance
       call greatcircle_dist(evloc_master(kk)%lat, evloc_master(kk)%lon, stlat(jj), stlon(jj), &
@@ -465,9 +463,9 @@ program AmplitudeSourceLocation_multimasterevent_pf
       raypath_lat(nraypath_ini) = stlat(jj)
       raypath_dep(nraypath_ini) = stdp(jj)
       do i = 2, nraypath_ini - 1
-        raypath_lon(i) = raypath_lon(i - 1) + (raypath_lon(nraypath_ini) - raypath_lon(1)) / real(nraypath_ini, kind = fp)
-        raypath_lat(i) = raypath_lat(i - 1) + (raypath_lat(nraypath_ini) - raypath_lat(1)) / real(nraypath_ini, kind = fp)
-        raypath_dep(i) = raypath_dep(i - 1) + (raypath_dep(nraypath_ini) - raypath_dep(1)) / real(nraypath_ini, kind = fp)
+        raypath_lon(i) = raypath_lon(i - 1) + (raypath_lon(nraypath_ini) - raypath_lon(1)) / real(nraypath_ini, kind = dp)
+        raypath_lat(i) = raypath_lat(i - 1) + (raypath_lat(nraypath_ini) - raypath_lat(1)) / real(nraypath_ini, kind = dp)
+        raypath_dep(i) = raypath_dep(i - 1) + (raypath_dep(nraypath_ini) - raypath_dep(1)) / real(nraypath_ini, kind = dp)
       enddo
       nraypath = nraypath_ini
       call pseudobending3D(raypath_lon, raypath_lat, raypath_dep, nraypath, ndiv_raypath, &
@@ -503,21 +501,14 @@ program AmplitudeSourceLocation_multimasterevent_pf
       obsamp_noise(j) = obsamp_noise(j) + waveform_obs(i, j) ** 2
       icount = icount + 1
     enddo
-    obsamp_noise(j) = sqrt(obsamp_noise(j) / real(icount, kind = fp))
+    obsamp_noise(j) = sqrt(obsamp_noise(j) / real(icount, kind = dp))
   enddo
 #else
   !!read amplitudes of subevents from text file
   open(newunit = unitnum, file = subevent_param)
   read(unitnum, *)
-  nsubevent = 0
-  do 
-    read(unitnum, *, iostat = ios)
-    if(ios .ne. 0) exit
-    nsubevent = nsubevent + 1
-  enddo
+  read(unitnum, *) nsubevent
   write(0, '(a, i0)') "nsubevent = ", nsubevent
-  rewind(unitnum)
-  read(unitnum, *)
   allocate(obsamp_sub(1 : nsta, 1 : nsubevent))
   do j = 1, nsubevent
     read(unitnum, *) (obsamp_sub(i, j), i = 1, nsta)
@@ -527,13 +518,13 @@ program AmplitudeSourceLocation_multimasterevent_pf
 #endif /* -DWIN || -DSAC */
 
 
-  allocate(evamp_sub(1 : nsubevent), evloc_sub(1 : nsubevent))
+  allocate(evamp_sub(1 : nsubevent), evloc_sub(1 : nsubevent), log_sourceamp_tmp(1 : nev_master * nsta))
   !!Set up the observation vector and inversion matrix
   do k = 1, nsubevent
 
     write(0, '(a, i0)') "k = ", k
 #if defined (WIN) || defined (SAC)
-    ot_tmp = ot_begin + ot_shift * real(k - 1, kind = fp)
+    ot_tmp = ot_begin + ot_shift * real(k - 1, kind = dp)
     write(0, '(a, f8.1)') "origin time = ", ot_tmp
 #endif
 
@@ -584,6 +575,7 @@ program AmplitudeSourceLocation_multimasterevent_pf
       particle_loc(i)%ynorth = (particle_loc(i)%lat - mean_lat) * deg2rad * (r_earth - mean_depth)
       call gen_random_number(randomnumber_status, rnd)
       particle_loc(i)%depth  = particle_depth_min + (particle_depth_max - particle_depth_min) * rnd
+      !print *, i, particle_loc(i)%lon, particle_loc(i)%lat, particle_loc(i)%depth
     enddo
 
     particlefilter_search_count = 0
@@ -592,10 +584,10 @@ program AmplitudeSourceLocation_multimasterevent_pf
       !!calculate likelihood of each particle
       kahan_val1 = 0.0_dp
       likelihood_sum_tmp = 0.0_dp
+      iteration_count = iteration_count + 1
       particleloop: do kk = 1, nparticle
-        iteration_count = iteration_count + 1
         !!calculate source amplitude for each particle, using median value among stations
-        log_sourceamp_tmp(1 : nev_master * nsta) = real(-huge, kind = fp)
+        log_sourceamp_tmp(1 : nev_master * nsta) = real(-huge, kind = dp)
         do jj = 1, nev_master
           do ii = 1, nsta
             if(use_flag(ii) .eqv. .false.) cycle
@@ -604,11 +596,10 @@ program AmplitudeSourceLocation_multimasterevent_pf
             &                       cos(ray_azinc(2, ii, jj))]                                !!depth (down+)
             matrix_const = pi * freq * evloc_master(jj)%qinv / evloc_master(jj)%vel + 1.0_dp / hypodist(ii, jj)
             log_sourceamp_tmp(ii * (jj - 1) + ii) &
-            &  = log(obsamp_sub(ii, k) / obsamp_master(ii, jj)) &
-            &  + log_evamp_master_ratio(jj) &
+            &  = log(obsamp_sub(ii, k) / obsamp_master(ii, jj)) + log_evamp_master_ratio(jj) &
             &  + matrix_const * (normal_vector(2) * (particle_loc(kk)%xeast  - evloc_master(jj)%xeast) &
-            &                 +  normal_vector(1) * (particle_loc(kk)%ynorth - evloc_master(jj)%ynorth) &
-            &                 +  normal_vector(3) * (particle_loc(kk)%depth  - evloc_master(jj)%depth))
+            &                  + normal_vector(1) * (particle_loc(kk)%ynorth - evloc_master(jj)%ynorth) &
+            &                  + normal_vector(3) * (particle_loc(kk)%depth  - evloc_master(jj)%depth))
           enddo
         enddo
         call combsort(log_sourceamp_tmp)
@@ -628,8 +619,12 @@ program AmplitudeSourceLocation_multimasterevent_pf
             &        - matrix_const * (normal_vector(2) * (particle_loc(kk)%xeast  - evloc_master(jj)%xeast) &
             &                        + normal_vector(1) * (particle_loc(kk)%ynorth - evloc_master(jj)%ynorth) &
             &                        + normal_vector(3) * (particle_loc(kk)%depth  - evloc_master(jj)%depth)))
-            likelihood_tmp = likelihood_modified(residual, stderr_amp, likelihood_weight(c0, c1, k0))
+            likelihood_tmp = likelihood_modified(residual, stddev_amp, likelihood_weight(c0, c1, k0))
+            !likelihood_tmp = exp(-(residual ** 2) / (2.0_dp * stddev_amp ** 2))
             likelihood_particle(kk) = likelihood_renew(likelihood_particle(kk), likelihood_tmp)
+            !print '(i0, 1x, (6(e15.7, 1x)))', &
+            !&  ii, particle_loc(kk)%lon, particle_loc(kk)%lat, log_sourceamp_particle(kk), residual, likelihood_tmp, &
+            !&  likelihood_particle(kk)
           enddo
         enddo
              
@@ -642,6 +637,10 @@ program AmplitudeSourceLocation_multimasterevent_pf
         likelihood_sum_tmp = kahan_val2
       enddo particleloop
       likelihood_sum_tmp = likelihood_sum_tmp + kahan_val1
+ 
+      max_likelihood_loc = maxloc(likelihood_particle)
+      print *, iteration_count, particle_loc(max_likelihood_loc(1))%lon, particle_loc(max_likelihood_loc(1))%lat, &
+      &        particle_loc(max_likelihood_loc(1))%depth
 
       if(likelihood_sum_tmp .le. 1.0e-38_dp) error stop
       normalize_likelihood = 1.0_dp / likelihood_sum_tmp
@@ -669,18 +668,16 @@ program AmplitudeSourceLocation_multimasterevent_pf
         call gen_random_number(randomnumber_status, rnd1)
         call gen_random_number(randomnumber_status, rnd2)
         rnd = sqrt(-2.0_dp * log(rnd1)) * cos(2.0_dp * pi * rnd2)
-        lon_particle_new(jj) = particle_loc(ii)%lon + rnd * stderr_lonlat
+        particle_newloc(jj)%lon = particle_loc(ii)%lon + rnd * stddev_lonlat
         rnd = sqrt(-2.0_dp * log(rnd1)) * sin(2.0_dp * pi * rnd2)
-        lat_particle_new(jj) = particle_loc(ii)%lat + rnd * stderr_lonlat
+        particle_newloc(jj)%lat = particle_loc(ii)%lat + rnd * stddev_lonlat
         call gen_random_number(randomnumber_status, rnd1)
         call gen_random_number(randomnumber_status, rnd2)
         rnd = sqrt(-2.0_dp * log(rnd1)) * cos(2.0_dp * pi * rnd2)
-        depth_particle_new(jj) = particle_loc(ii)%depth + rnd * stderr_depth
+        particle_newloc(jj)%depth = particle_loc(ii)%depth + rnd * stddev_depth
       enddo       
 
-      particle_loc(1 : nparticle)%lon   = lon_particle_new(1 : nparticle)
-      particle_loc(1 : nparticle)%lat   = lat_particle_new(1 : nparticle)
-      particle_loc(1 : nparticle)%depth = depth_particle_new(1 : nparticle)
+      particle_loc(1 : nparticle) = particle_newloc(1 : nparticle)
       do jj = 1, nparticle
         particle_loc(jj)%xeast = (particle_loc(jj)%lon - mean_lon) * deg2rad &
         &                      * (r_earth - mean_depth) * sin(pi * 0.5_dp - mean_lat * deg2rad)
@@ -690,7 +687,6 @@ program AmplitudeSourceLocation_multimasterevent_pf
 
     !!location
     max_likelihood_loc = maxloc(likelihood_particle)
-
     evloc_sub(k) = particle_loc(max_likelihood_loc(1))
     evamp_sub(k) = exp(log_sourceamp_particle(max_likelihood_loc(1)))
 
@@ -701,18 +697,21 @@ program AmplitudeSourceLocation_multimasterevent_pf
     stderr_depth = 0.0_dp
     do ii = 1, nparticle
       stderr_logamp = stderr_logamp &
-      &            + likelihood_particle(ii) * normalize_likelihood * (log(evamp_sub(k)) - log_sourceamp_particle(ii)) ** 2
+      &  + likelihood_particle(ii) * normalize_likelihood * (log(evamp_sub(k)) - log_sourceamp_particle(ii)) ** 2
       stderr_lon = stderr_lon &
-      &         + likelihood_particle(ii) * normalize_likelihood * (evloc_sub(k)%lon - particle_loc(ii)%lon) ** 2
+      &  + likelihood_particle(ii) * normalize_likelihood * (evloc_sub(k)%lon - particle_loc(ii)%lon) ** 2
       stderr_lat = stderr_lat &
-      &         + likelihood_particle(ii) * normalize_likelihood * (evloc_sub(k)%lat - particle_loc(ii)%lat) ** 2
+      &  + likelihood_particle(ii) * normalize_likelihood * (evloc_sub(k)%lat - particle_loc(ii)%lat) ** 2
       stderr_depth = stderr_depth &
-      &           + likelihood_particle(ii) * normalize_likelihood * (evloc_sub(k)%depth - particle_loc(ii)%depth) ** 2
+      &  + likelihood_particle(ii) * normalize_likelihood * (evloc_sub(k)%depth - particle_loc(ii)%depth) ** 2
     enddo
  
+    
+    call int_to_char(k, len(cindex), cindex)
+    particle_outfile = "particle_" // cindex // ".txt"
     open(newunit = outunit, file = trim(particle_outfile))
     do ii = 1, nparticle
-      write(outunit, *) evloc_sub(ii)%lon, evloc_sub(ii)%lat, evloc_sub(ii)%depth, &
+      write(outunit, *) particle_loc(ii)%lon, particle_loc(ii)%lat, particle_loc(ii)%depth, &
       &                 likelihood_particle(ii) * normalize_likelihood
     enddo
     close(outunit)
