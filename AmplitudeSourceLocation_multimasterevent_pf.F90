@@ -118,12 +118,13 @@ program AmplitudeSourceLocation_multimasterevent_pf
   real(kind = dp)               :: velocity(1 : nlon_str, 1 : nlat_str, 1 : nz_str, 1 : 2), &
   &                                qinv(1 : nlon_str, 1 : nlat_str, 1 : nz_str, 1 : 2), &
   &                                val_2d(1 : 2, 1 : 2), val_3d(1 : 2, 1 : 2, 1 : 2), &
-  &                                xgrid(1 : 2), ygrid(1 : 2), zgrid(1 : 2), normal_vector(1 : 3) 
+  &                                xgrid(1 : 2), ygrid(1 : 2), zgrid(1 : 2)
   real(kind = dp),  allocatable :: topography(:, :), lon_topo(:), lat_topo(:)
   real(kind = dp),  allocatable :: obsamp_master(:, :), obsamp_sub(:, :), obsamp_noise(:), &
-  &                                hypodist(:, :), ray_azinc(:, :, :), evdist_master(:), log_evamp_master_ratio(:)
+  &                                hypodist(:, :), ray_azinc(:, :, :), evdist_master(:), log_evamp_master_ratio(:), &
+  &                                matrix_const(:, :), normal_vector(:, :, :)
   real(kind = dp)               :: epdist, epdelta, mean_lon, mean_lat, mean_depth, &
-  &                                ttime_tmp, matrix_const, log_masterevent_sourceamp, siteamp_tmp, &
+  &                                ttime_tmp, log_masterevent_sourceamp, siteamp_tmp, &
   &                                stderr_logamp, stderr_lon, stderr_lat, stderr_depth
   real(kind = dp)               :: topography_interpolate, dlon_topo, dlat_topo, freq
   integer                       :: nlon_topo, nlat_topo, nsta, nsubevent, lon_index, lat_index, z_index, &
@@ -518,7 +519,8 @@ program AmplitudeSourceLocation_multimasterevent_pf
 #endif /* -DWIN || -DSAC */
 
 
-  allocate(evamp_sub(1 : nsubevent), evloc_sub(1 : nsubevent), log_sourceamp_tmp(1 : nev_master * nsta))
+  allocate(evamp_sub(1 : nsubevent), evloc_sub(1 : nsubevent), log_sourceamp_tmp(1 : nev_master * nsta), &
+  &        matrix_const(1 : nsta, 1 : nev_master), normal_vector(1 : 3, 1 : nsta, 1 : nev_master))
   !!Set up the observation vector and inversion matrix
   do k = 1, nsubevent
 
@@ -591,15 +593,15 @@ program AmplitudeSourceLocation_multimasterevent_pf
         do jj = 1, nev_master
           do ii = 1, nsta
             if(use_flag(ii) .eqv. .false.) cycle
-            normal_vector(1 : 3) = [sin(ray_azinc(2, ii, jj)) * cos(ray_azinc(1, ii, jj)), &  !!latitude (ynorth)
-            &                       sin(ray_azinc(2, ii, jj)) * sin(ray_azinc(1, ii, jj)), &  !!longitude (xeast)
-            &                       cos(ray_azinc(2, ii, jj))]                                !!depth (down+)
-            matrix_const = pi * freq * evloc_master(jj)%qinv / evloc_master(jj)%vel + 1.0_dp / hypodist(ii, jj)
+            normal_vector(1 : 3, ii, jj) = [sin(ray_azinc(2, ii, jj)) * cos(ray_azinc(1, ii, jj)), &  !!latitude (ynorth)
+            &                               sin(ray_azinc(2, ii, jj)) * sin(ray_azinc(1, ii, jj)), &  !!longitude (xeast)
+            &                               cos(ray_azinc(2, ii, jj))]                                !!depth (down+)
+            matrix_const(ii, jj) = pi * freq * evloc_master(jj)%qinv / evloc_master(jj)%vel + 1.0_dp / hypodist(ii, jj)
             log_sourceamp_tmp(ii * (jj - 1) + ii) &
             &  = log(obsamp_sub(ii, k) / obsamp_master(ii, jj)) + log_evamp_master_ratio(jj) &
-            &  + matrix_const * (normal_vector(2) * (particle_loc(kk)%xeast  - evloc_master(jj)%xeast) &
-            &                  + normal_vector(1) * (particle_loc(kk)%ynorth - evloc_master(jj)%ynorth) &
-            &                  + normal_vector(3) * (particle_loc(kk)%depth  - evloc_master(jj)%depth))
+            &  + matrix_const(ii, jj) * (normal_vector(2, ii, jj) * (particle_loc(kk)%xeast  - evloc_master(jj)%xeast) &
+            &                          + normal_vector(1, ii, jj) * (particle_loc(kk)%ynorth - evloc_master(jj)%ynorth) &
+            &                          + normal_vector(3, ii, jj) * (particle_loc(kk)%depth  - evloc_master(jj)%depth))
           enddo
         enddo
         call combsort(log_sourceamp_tmp)
@@ -610,15 +612,11 @@ program AmplitudeSourceLocation_multimasterevent_pf
         do jj = 1, nev_master
           do ii = 1, nsta
             if(use_flag(ii) .eqv. .false.) cycle
-            normal_vector(1 : 3) = [sin(ray_azinc(2, ii, jj)) * cos(ray_azinc(1, ii, jj)), &  !!latitude (ynorth)
-            &                       sin(ray_azinc(2, ii, jj)) * sin(ray_azinc(1, ii, jj)), &  !!longitude (xeast)
-            &                       cos(ray_azinc(2, ii, jj))]                              !!depth (down+)
-            matrix_const = pi * freq * evloc_master(jj)%qinv / evloc_master(jj)%vel + 1.0_dp / hypodist(ii, jj)
             residual = log(obsamp_sub(ii, k) / obsamp_master(ii, jj)) &
-            &        - (log_sourceamp_particle(kk) - log_evamp_master_ratio(jj) &
-            &        - matrix_const * (normal_vector(2) * (particle_loc(kk)%xeast  - evloc_master(jj)%xeast) &
-            &                        + normal_vector(1) * (particle_loc(kk)%ynorth - evloc_master(jj)%ynorth) &
-            &                        + normal_vector(3) * (particle_loc(kk)%depth  - evloc_master(jj)%depth)))
+            &  - (log_sourceamp_particle(kk) - log_evamp_master_ratio(jj) &
+            &  - matrix_const(ii, jj) * (normal_vector(2, ii, jj) * (particle_loc(kk)%xeast  - evloc_master(jj)%xeast) &
+            &                          + normal_vector(1, ii, jj) * (particle_loc(kk)%ynorth - evloc_master(jj)%ynorth) &
+            &                          + normal_vector(3, ii, jj) * (particle_loc(kk)%depth  - evloc_master(jj)%depth)))
             likelihood_tmp = likelihood_modified(residual, stddev_amp, likelihood_weight(c0, c1, k0))
             !likelihood_tmp = exp(-(residual ** 2) / (2.0_dp * stddev_amp ** 2))
             likelihood_particle(kk) = likelihood_renew(likelihood_particle(kk), likelihood_tmp)
