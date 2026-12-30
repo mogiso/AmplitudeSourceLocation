@@ -62,7 +62,7 @@ else
     OPTS	= -O0
     #FFLAGS	= -Wall 
     #OPTS	= -O2
-    DEFS	= -DDOUBLE -DV_MEA1D -DDAMPED -DTESTDATA
+    DEFS	= -DDOUBLE -DV_MEA1D -DDAMPED 
     INCDIR	= -I. -I${LAPACK_INC} -I${LAPACK95_INC} -I${NETCDF_FORTRAN_INC}
     LIBDIR	= -L${LAPACK_LIB} -L${LAPACK95_LIB} -L${NETCDF_FORTRAN_LIB}
     LIBS	= -lnetcdff -llapack95 -llapack -lblas
@@ -70,7 +70,7 @@ else
     FFLAGS 	= -g -traceback -assume byterecl -mcmodel=large -CB -warn all
     #OPTS	= -O3 -xHOST -ipo
     OPTS	= 
-    DEFS	= -DDOUBLE -DJMA2001 -DMKL -DTESTDATA -DDAMPED
+    DEFS	= -DDOUBLE -DV_MEA1D -DMKL -DDAMPED
     INCDIR	= -I. -I${NETCDF_FORTRAN_INC} -I${MKLROOT}/include/intel64/lp64
     LIBDIR	= -L${NETCDF_FORTRAN_LIB} -L${MKLROOT}/lib
     LIBS	= -lnetcdff -lmkl_core -lmkl_intel_lp64 -lmkl_lapack95_lp64 -lmkl_intel_thread -liomp5 -lpthread -lm -ldl
