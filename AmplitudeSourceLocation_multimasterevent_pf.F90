@@ -25,6 +25,7 @@ program AmplitudeSourceLocation_multimasterevent_pf
   use xorshift1024star
   use sort
   use itoa
+  use def_structure
 
 #if defined (WIN)
   use m_win
@@ -43,9 +44,6 @@ program AmplitudeSourceLocation_multimasterevent_pf
 
   implicit none
 
-  type location
-    real(kind = dp) :: lon, lat, xeast, ynorth, depth, vel, qinv, stderr_x, stderr_y, stderr_depth
-  end type location
   !type evsourceamp
   !  real(kind = dp) :: sourceamp, stderr_sourceamp
   !  integer         :: evindex

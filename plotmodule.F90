@@ -6,6 +6,8 @@ module plotvariables
    real(kind = sp), parameter :: window_width = 250.0_sp, window_height = 250.0_sp, scale = 1.0_sp
    real(kind = sp), parameter :: window_x = 0.0_sp, window_y = -250.0_sp
    real(kind = sp), parameter :: map_width = 200.0_sp, map_height = 200.0_sp, slice_height = 4.0_sp
+   real(kind = fp), parameter :: origin_map(1 : 2) = [1.0_fp, 6.0_fp], origin_londepth(1 : 2) = [1.0_fp, 1.0_fp], &
+   &                             origin_depthlat(1 : 2) = [210.0_fp, 6.0_fp]
 
   !!Color palette
   integer,            public, parameter :: color_likelihood(1 : 3, 1 : 10) = reshape([255, 255, 204, &  !!scm/lajolla -T0/8/1
@@ -48,26 +50,42 @@ module plotmodule
 
 
 
-  subroutine plot_particle(iwin_plot, lon_particle, lat_particle, likelihood_particle, width_tmp, height_tmp, dwidth, dheight)
+  subroutine plot_particle(iwin_plot, particle_loc, likelihood_particle, &
+  &                        maplon_w, maplon_e, maplat_s, maplat_n, slice_depth_min, slice_depth_max, &
+  &                        origin_map, origin_londepth, origin_depthlat)
     use nrtype, only : fp, sp
     use mapprojection
+    use def_structure
     implicit none
     integer, intent(in)         :: iwin_plot
-    real(kind = fp), intent(in) :: lon_particle(:), lat_particle(:), likelihood_particle(:), &
-    &                              width_tmp(1 : 2), height_tmp(1 : 2), dwidth, dheight
-    real(kind = fp) :: map_x, map_y, likelihood_tmp
-    real(kind = sp) :: plot_x, plot_y
-    integer :: i, colorindex, maxloc_likelihood(1)
+    real(kind = fp), intent(in) :: likelihood_particle(:), &
+    &                              maplon_w, maplon_e, maplat_s, maplat_n, slice_depth_min, slice_depth_max, &
+    &                              origin_map(1 : 2), origin_londepth(1 : 2), origin_depthlat(1 : 2)
+    type(location),  intent(in) :: particle_loc(:)
+    real(kind = fp) :: map_x, map_y, likelihood_tmp, maprange_x(1 : 2), maprange_y(1 : 2), &
+    &                  dwidth, dheight, ddepth
+    real(kind = sp) :: plot_x, plot_y, plot_z
+    integer :: i, colorindex, maxloc_likelihood(1), nparticle
+
+    call mercator(center_lon, maplon_w, maplat_s, maprange_x(1), maprange_y(1))
+    call mercator(center_lon, maplon_e, maplat_n, maprange_x(2), maprange_y(2))
+    dwidth = 1.0_fp / (maprange_x(2) - maprange_x(1))
+    dheight = 1.0_fp / (maprange_y(2) - maprange_y(1))
+    ddepth = 1.0_fp / (slice_depth_max - slice_depth_min)
+
+    nparticle = ubound(particle_loc)
 
     call pc_setline(iwin_plot, 1)
+
     do i = 1, nparticle
       if(mod(i, 8) .ne. 0) cycle
       call mercator(center_lon, lon_particle(i), lat_particle(i), map_x, map_y)
-      plot_x  = real((map_x  - width_tmp(1))  * dwidth,  kind = sp) * width
+      plot_x  = real((map_x  - width_tmp(1))  * dwidth,  kind = sp) * width 
       plot_y  = real((map_y  - height_tmp(1)) * dheight, kind = sp) * height
+      plot_z  = real((
       if(.not. (plot_x .gt. 0.0_sp .and. plot_x .lt. width)) cycle
       if(.not. (plot_y .gt. 0.0_sp .and. plot_y .lt. height)) cycle
-      likelihood_tmp = likelihood_particle(i) * likelihood_legend_normalize
+      likelihood_tmp = likelihood_particle(i)
       if(likelihood_tmp .le. 0.1_fp) then
         colorindex = 1
       elseif(likelihood_tmp .gt. 0.1_fp .and. likelihood_tmp .le. 0.2_fp) then
