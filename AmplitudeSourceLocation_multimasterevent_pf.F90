@@ -284,7 +284,7 @@ program AmplitudeSourceLocation_multimasterevent_pf
     nev_master = nev_master + 1
   enddo
   nev_master = nev_master / 2
-  nev_master = 1
+  nev_master = 4
   allocate(evloc_master(1 : nev_master), log_evamp_master_ratio(1 : nev_master))
   allocate(obsamp_master(1 : nsta, 1 : nev_master))
   rewind(unitnum)

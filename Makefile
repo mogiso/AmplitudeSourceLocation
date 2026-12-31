@@ -57,7 +57,8 @@ else
 		  greatcircle.f90 grdfile_io.F90 set_velocity_model.F90 m_win.f90 particlefilter_functions.F90 \
 		  m_winch.f90 calc_bpf_order.f90 calc_bpf_coef.f90 tandem.f90 calc_env_amplitude.F90 \
 		  itoa.F90 m_util.f90 constants.F90 rayshooting.F90 read_sacfile.F90 read_shmdump.F90 \
-                  raybending.F90 def_gridpoint.F90 lsqr_kinds.f90 lsqrblas.f90 lsqr.f90 random_number.F90
+                  raybending.F90 def_gridpoint.F90 lsqr_kinds.f90 lsqrblas.f90 lsqr.f90 random_number.F90 \
+                  def_structure.F90 mapprojection.F90 plotmodule.F90
   ifeq ($(FC), gfortran)
     FFLAGS	= -g -Wall -fbounds-check -fbacktrace
     OPTS	= -O0
@@ -66,7 +67,7 @@ else
     DEFS	= -DDOUBLE -DV_MEA1D -DDAMPED 
     INCDIR	= -I. -I${LAPACK_INC} -I${LAPACK95_INC} -I${NETCDF_FORTRAN_INC}
     LIBDIR	= -L${LAPACK_LIB} -L${LAPACK95_LIB} -L${NETCDF_FORTRAN_LIB} -L${IXP_LIB}
-    LIBS	= -lnetcdff -llapack95 -llapack -lblas -lixp
+    LIBS	= -lnetcdff -llapack95 -llapack -lblas -lixp -lX11 -lgd
   else  ##Intel Fortran
     FFLAGS 	= -g -traceback -assume byterecl -mcmodel=large -CB -warn all
     #OPTS	= -O3 -xHOST -ipo
@@ -74,7 +75,8 @@ else
     DEFS	= -DDOUBLE -DV_MEA1D -DMKL -DDAMPED
     INCDIR	= -I. -I${NETCDF_FORTRAN_INC} -I${MKLROOT}/include/intel64/lp64
     LIBDIR	= -L${NETCDF_FORTRAN_LIB} -L${MKLROOT}/lib
-    LIBS	= -lnetcdff -lmkl_core -lmkl_intel_lp64 -lmkl_lapack95_lp64 -lmkl_intel_thread -liomp5 -lpthread -lm -ldl
+    LIBS	= -lnetcdff -lmkl_core -lmkl_intel_lp64 -lmkl_lapack95_lp64 -lmkl_intel_thread -liomp5 -lpthread -lm -ldl \
+		  -lX11 -lgd
   endif
 endif
 
@@ -126,7 +128,7 @@ calc_env_amplitude: calc_env_amplitude.o nrtype.o constants.o calc_bpf_order.o c
 asl_multimasterevent_pf: AmplitudeSourceLocation_multimasterevent_pf.o nrtype.o constants.o raybending.o read_sacfile.o \
 	set_velocity_model.o linear_interpolation.o greatcircle.o grdfile_io.o m_win.o m_util.o m_winch.o \
 	calc_bpf_order.o calc_bpf_coef.o tandem.o def_gridpoint.o particlefilter_functions.o random_number.o \
-	xorshift1024star.o sort.o itoa.o def_structure.o
+	xorshift1024star.o sort.o itoa.o def_structure.o plotmodule.o mapprojection.o
 	$(FC) -o $@ $^ $(OPTS) $(LIBDIR) $(LIBS) $(FFLAGS) $(INCDIR)
 
 asl_masterevent_ttimecor: AmplitudeSourceLocation_masterevent_ttimecor.o nrtype.o constants.o set_velocity_model.o \
@@ -158,7 +160,7 @@ AmplitudeSourceLocation_multimasterevent_pf.o: nrtype.o constants.o raybending.o
 					linear_interpolation.o greatcircle.o grdfile_io.o m_winch.o m_util.o \
 					calc_bpf_order.o calc_bpf_coef.o tandem.o read_sacfile.o random_number.o \
 					particlefilter_functions.o xorshift1024star.o sort.o particlefilter_functions.o \
-					def_structure.o
+					def_structure.o plotmodule.o mapprojection.o
 
 AmplitudeSourceLocation_masterevent_ttimecor.o: nrtype.o constants.o set_velocity_model.o \
 					linear_interpolation.o greatcircle.o raybending.o \
@@ -187,9 +189,9 @@ read_sacfile.o: nrtype.o
 sort.o: nrtype.o
 particlefilter_functions.o: nrtype.o constants.o sort.o
 constants.o: nrtype.o
+def_structure.o: nrtype.o
 mapprojection.o: nrtype.o constants.o
 plotmodule.o: nrtype.o mapprojection.o
-def_structure.o: nrtype.o
 
 
 
